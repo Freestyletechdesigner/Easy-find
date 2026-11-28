@@ -1383,8 +1383,23 @@ function _formatBotReply(text) {
 }
 
 function _escapeAndLink(text) {
+    // ── Step 0: Extract Nigerian phone numbers BEFORE escaping ────────────
+    // Replace them with placeholder tokens so they survive HTML escaping,
+    // then render as WhatsApp buttons at the end.
+    const _waButtons = [];
+    const _PHONE_RE  = /(?<!\d)(\+?234|0)([7-9]\d{9})(?!\d)/g;
+    const textWithTokens = text.replace(_PHONE_RE, (match) => {
+        const digits = match.replace(/\D/g, '');
+        const intl   = digits.startsWith('234') ? digits : '234' + digits.slice(1);
+        const prefix = intl.slice(3, 5);
+        if (!['70','71','80','81','90','91'].includes(prefix)) return match;
+        const idx = _waButtons.length;
+        _waButtons.push(intl);
+        return `__WA_BTN_${idx}__`;
+    });
+
     // First escape HTML
-    const escaped = text
+    const escaped = textWithTokens
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
@@ -1429,24 +1444,12 @@ function _escapeAndLink(text) {
         (match) => `<a href="https://${match}" target="_blank" rel="noopener noreferrer" class="fred-link-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> View Link</a>`
     );
 
-    // ── Nigerian phone numbers → WhatsApp buttons ─────────────────────────
-    // Catches any number Fred wrote in plain text regardless of format:
-    // 09070485851, 08034478592, +2347034478592, 234-803-447-8592, etc.
-    // Runs AFTER link conversion so already-converted [whatsapp](...) buttons are skipped.
-    formatted = formatted.replace(
-        /(?<![\/\d\w\-])(\+?234[\s\-]?|0)([789]\d[\s\-]?\d{3}[\s\-]?\d{4})(?![\d\w])/g,
-        (match) => {
-            // Strip everything except digits
-            const digits = match.replace(/\D/g, '');
-            // Normalise to international format without +
-            const intl = digits.startsWith('234') ? digits : '234' + digits.slice(1);
-            // Only accept valid Nigerian mobile prefixes (70,71,80,81,90,91)
-            const prefix = intl.slice(3, 5);
-            if (!['70','71','80','81','90','91'].includes(prefix)) return match;
-            const waUrl = `https://wa.me/${intl}`;
-            return `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="fred-wa-btn"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a>`;
-        }
-    );
+    // ── Restore phone number tokens as WhatsApp buttons ───────────────────
+    _waButtons.forEach((intl, idx) => {
+        const waUrl = `https://wa.me/${intl}`;
+        const btn   = `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="fred-wa-btn"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a>`;
+        formatted   = formatted.replace(`__WA_BTN_${idx}__`, btn);
+    });
 
     // Convert newlines to <br>
     formatted = formatted.replace(/\n/g, '<br>');
