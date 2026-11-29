@@ -82,11 +82,42 @@ function _nameFromEmail(email) {
         .join(' ');
 }
 
+// ── Shared Google upsert — single atomic operation, never touches `number` ─
+// Uses findOneAndUpdate so there is only ONE database write regardless of
+// whether the user is new or returning. This eliminates the double-save
+// that was triggering E11000 on the number_1 sparse index.
+async function _upsertGoogleUser({ email, name, googleId, picture, req }) {
+    const randomPassword = crypto.randomBytes(16).toString('hex') + 'Aa1!';
+    const ip = req?.ip || req?.socket?.remoteAddress || null;
+
+    const user = await User.findOneAndUpdate(
+        { email },
+        {
+            $setOnInsert: {
+                name,
+                email,
+                password:        randomPassword,
+                profilePicture:  picture || null,
+                status:          'active',
+                registrationDate: new Date(),
+                loginCount:      0,
+                ipAddress:       ip,
+            },
+            $set: {
+                googleId,
+                lastLogin: new Date(),
+            },
+            $inc: { loginCount: 1 },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    return user;
+}
+
 // ── Module export ──────────────────────────────────────────────────────────
 module.exports = function(app) {
 
-    // ── Signup (Google-only) ─────────────────────────────────────────────
-    // If the user already exists → sign them straight in (upsert behaviour)
+    // ── Signup / Login via Google ID token ──────────────────────────────
     app.post('/api/signup', authLimiter, async (req, res) => {
         try {
             const { googleToken } = req.body;
@@ -97,63 +128,17 @@ module.exports = function(app) {
             catch (e) { return res.status(401).json({ success: false, message: 'Google authentication failed' }); }
 
             const { email, name, googleId, picture } = googleData;
-
-            // Upsert: find existing or create new
-            let user = await User.findOne({ email });
-
-            if (user) {
-                // Existing user — update googleId if first Google login
-                if (!user.googleId) { user.googleId = googleId; await user.save(); }
-            } else {
-                // New user — create with random password (Google-only, password not used)
-                const randomPassword = crypto.randomBytes(16).toString('hex') + 'Aa1!';
-                user = new User({
-                    name,
-                    email,
-                    password: randomPassword,
-                    googleId,
-                    // Use Google profile picture as default if no picture uploaded yet
-                    profilePicture: picture || null,
-                    status: 'active',
-                    registrationDate: new Date(),
-                    loginCount: 0,
-                    ipAddress: req.ip || req.socket?.remoteAddress
-                });
-                await user.save();
-            }
-
-            // Establish session
+            const user = await _upsertGoogleUser({ email, name, googleId, picture, req });
             req.session.userId = user._id;
-            user.lastLogin  = new Date();
-            user.loginCount = (user.loginCount || 0) + 1;
-            await user.save();
 
             return res.json({
                 success: true,
-                message: user ? 'Welcome back!' : 'Account created!',
+                message: 'Welcome!',
                 user: { id: user._id, name: user.name, email: user.email, profilePicture: user.profilePicture }
             });
-
         } catch (error) {
-            console.error('Signup error:', error);
-            if (error.code === 11000) {
-                // Duplicate key — user already exists, just log them in
-                try {
-                    const existing = await User.findOne({ email: googleData?.email });
-                    if (existing) {
-                        req.session.userId = existing._id;
-                        existing.lastLogin  = new Date();
-                        existing.loginCount = (existing.loginCount || 0) + 1;
-                        await existing.save();
-                        return res.json({
-                            success: true,
-                            message: 'Welcome back!',
-                            user: { id: existing._id, name: existing.name, email: existing.email, profilePicture: existing.profilePicture }
-                        });
-                    }
-                } catch (_) {}
-            }
-            res.status(500).json({ success: false, message: 'Server error. Please try again later.' });
+            console.error('Signup error:', error.message);
+            res.status(500).json({ success: false, message: 'Server error. Please try again.' });
         }
     });
 
@@ -282,7 +267,6 @@ module.exports = function(app) {
     });
 
     // ── Google sign-in via access token + userinfo (mobile popup flow) ──────
-    // Called by initTokenClient on the frontend — no server-side code exchange needed.
     app.post('/api/signup/google-userinfo', authLimiter, async (req, res) => {
         try {
             const { accessToken, userInfo } = req.body;
@@ -290,32 +274,16 @@ module.exports = function(app) {
                 return res.status(400).json({ success: false, message: 'Missing token or user info.' });
 
             const email    = (userInfo.email || '').trim().toLowerCase();
-            const name     = (userInfo.name  || '').trim();
-            const googleId = userInfo.sub;
-            const picture  = userInfo.picture || null;
-
             if (!email) return res.status(400).json({ success: false, message: 'No email from Google.' });
 
-            let user = await User.findOne({ email });
-            if (user) {
-                if (!user.googleId) { user.googleId = googleId; await user.save(); }
-            } else {
-                const randomPassword = crypto.randomBytes(16).toString('hex') + 'Aa1!';
-                user = new User({
-                    name, email, password: randomPassword, googleId,
-                    profilePicture:   picture,
-                    status:           'active',
-                    registrationDate: new Date(),
-                    loginCount:       0,
-                    ipAddress:        req.ip || req.socket?.remoteAddress,
-                });
-                await user.save();
-            }
-
-            req.session.userId  = user._id;
-            user.lastLogin      = new Date();
-            user.loginCount     = (user.loginCount || 0) + 1;
-            await user.save();
+            const user = await _upsertGoogleUser({
+                email,
+                name:     (userInfo.name    || '').trim(),
+                googleId: userInfo.sub,
+                picture:  userInfo.picture  || null,
+                req,
+            });
+            req.session.userId = user._id;
 
             return res.json({
                 success: true,
@@ -324,23 +292,6 @@ module.exports = function(app) {
             });
         } catch (err) {
             console.error('Google userinfo login error:', err.message);
-            if (err.code === 11000) {
-                // Race condition — find and log in the existing user
-                try {
-                    const email    = (req.body.userInfo?.email || '').trim().toLowerCase();
-                    const existing = await User.findOne({ email });
-                    if (existing) {
-                        req.session.userId  = existing._id;
-                        existing.lastLogin  = new Date();
-                        existing.loginCount = (existing.loginCount || 0) + 1;
-                        await existing.save();
-                        return res.json({
-                            success: true, message: 'Welcome back!',
-                            user: { id: existing._id, name: existing.name, email: existing.email, profilePicture: existing.profilePicture },
-                        });
-                    }
-                } catch (_) {}
-            }
             res.status(500).json({ success: false, message: 'Server error. Please try again.' });
         }
     });
