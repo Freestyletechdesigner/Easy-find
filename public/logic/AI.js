@@ -316,14 +316,12 @@ async function handleGoogleLogin(response) {
 }
 
 // Triggered by the "Continue with Google" button.
-// Uses initCodeClient (authorization code flow) which works on all devices —
-// no redirect, no blank page, no FedCM issues.
+// Uses initTokenClient — always opens a popup, works on all devices.
 function triggerGoogleSignIn() {
     if (_googleLoginInFlight) return;
 
     const clientId = document.getElementById('g_id_onload')?.dataset?.client_id;
     if (!clientId || clientId === 'YOUR_GOOGLE_CLIENT_ID') {
-        // Fallback: open Google accounts page in a new tab on misconfigured environments
         _showLoginError('Google Sign-In is unavailable. Please use Email login instead.');
         switchLoginTab('email');
         return;
@@ -332,22 +330,28 @@ function triggerGoogleSignIn() {
     _googleLoginInFlight = true;
 
     try {
-        const codeClient = google.accounts.oauth2.initCodeClient({
-            client_id:    clientId,
-            scope:        'openid email profile',
-            ux_mode:      'popup',
-            callback:     async (codeResponse) => {
-                if (codeResponse.error) {
+        const tokenClient = google.accounts.oauth2.initTokenClient({
+            client_id: clientId,
+            scope:     'openid email profile',
+            callback:  async (tokenResponse) => {
+                if (tokenResponse.error) {
                     _showLoginError('Google sign-in was cancelled.');
                     _googleLoginInFlight = false;
                     return;
                 }
-                // Send the authorization code to the server for exchange
                 try {
-                    const res  = await fetch('/api/signup/google-code', {
+                    // Fetch user profile with the access token
+                    const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                        headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
+                    });
+                    const userInfo = await infoRes.json();
+                    if (!userInfo.sub) throw new Error('No user info returned');
+
+                    // Send to server — no code exchange, no redirect_uri issues
+                    const res  = await fetch('/api/signup/google-userinfo', {
                         method:  'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body:    JSON.stringify({ code: codeResponse.code })
+                        body:    JSON.stringify({ accessToken: tokenResponse.access_token, userInfo })
                     });
                     const data = await res.json();
                     if (data.success) {
@@ -358,17 +362,14 @@ function triggerGoogleSignIn() {
                         _showLoginError(data.message || 'Sign-in failed. Please try again.');
                     }
                 } catch (e) {
+                    console.error('Google sign-in error:', e);
                     _showLoginError('Sign-in failed. Please try again.');
                 } finally {
                     _googleLoginInFlight = false;
                 }
             },
-            error_callback: (err) => {
-                _showLoginError('Google sign-in failed. Please try Email login instead.');
-                _googleLoginInFlight = false;
-            }
         });
-        codeClient.requestCode();
+        tokenClient.requestAccessToken({ prompt: 'select_account' });
     } catch (e) {
         _showLoginError('Google Sign-In unavailable. Please use Email login instead.');
         _googleLoginInFlight = false;

@@ -16,14 +16,14 @@ const connectDB = async () => {
                 socketTimeoutMS: 45000,
                 retryWrites: true,
                 retryReads: true,
-                maxPoolSize: 50,   // handle more concurrent requests
-                minPoolSize: 5,    // keep connections warm
-                waitQueueTimeoutMS: 10000 // fail fast if pool is exhausted
+                maxPoolSize: 50,
+                minPoolSize: 5,
+                waitQueueTimeoutMS: 10000
             });
             console.log('✅ MongoDB Atlas Connected');
+            await _fixIndexes();
             return;
         } catch (err) {
-            // Fix 14: Only fall back to local in development; otherwise exit
             if (process.env.NODE_ENV === 'development') {
                 console.warn('Atlas connection failed:', err.message);
                 console.log('Falling back to local MongoDB (development only)...');
@@ -41,10 +41,29 @@ const connectDB = async () => {
             serverSelectionTimeoutMS: 5000
         });
         console.log('Local MongoDB Connected');
+        await _fixIndexes();
     } catch (err) {
         console.error('MongoDB Connection Error:', err.message);
         process.exit(1);
     }
 };
+
+// Drop and recreate any stale non-sparse unique indexes that cause
+// E11000 on null values (e.g. users.number_1 created before sparse:true was set)
+async function _fixIndexes() {
+    try {
+        const db       = mongoose.connection.db;
+        const userColl = db.collection('users');
+        const indexes  = await userColl.indexes();
+        const numIdx   = indexes.find(i => i.key && i.key.number === 1);
+        if (numIdx && !numIdx.sparse) {
+            await userColl.dropIndex('number_1');
+            await userColl.createIndex({ number: 1 }, { unique: true, sparse: true });
+            console.log('✅ Rebuilt users.number_1 as sparse unique index');
+        }
+    } catch (e) {
+        console.warn('Index migration warning:', e.message);
+    }
+}
 
 module.exports = connectDB;

@@ -281,6 +281,70 @@ module.exports = function(app) {
         }
     });
 
+    // ── Google sign-in via access token + userinfo (mobile popup flow) ──────
+    // Called by initTokenClient on the frontend — no server-side code exchange needed.
+    app.post('/api/signup/google-userinfo', authLimiter, async (req, res) => {
+        try {
+            const { accessToken, userInfo } = req.body;
+            if (!accessToken || !userInfo?.sub)
+                return res.status(400).json({ success: false, message: 'Missing token or user info.' });
+
+            const email    = (userInfo.email || '').trim().toLowerCase();
+            const name     = (userInfo.name  || '').trim();
+            const googleId = userInfo.sub;
+            const picture  = userInfo.picture || null;
+
+            if (!email) return res.status(400).json({ success: false, message: 'No email from Google.' });
+
+            let user = await User.findOne({ email });
+            if (user) {
+                if (!user.googleId) { user.googleId = googleId; await user.save(); }
+            } else {
+                const randomPassword = crypto.randomBytes(16).toString('hex') + 'Aa1!';
+                user = new User({
+                    name, email, password: randomPassword, googleId,
+                    profilePicture:   picture,
+                    status:           'active',
+                    registrationDate: new Date(),
+                    loginCount:       0,
+                    ipAddress:        req.ip || req.socket?.remoteAddress,
+                });
+                await user.save();
+            }
+
+            req.session.userId  = user._id;
+            user.lastLogin      = new Date();
+            user.loginCount     = (user.loginCount || 0) + 1;
+            await user.save();
+
+            return res.json({
+                success: true,
+                message: 'Welcome!',
+                user: { id: user._id, name: user.name, email: user.email, profilePicture: user.profilePicture },
+            });
+        } catch (err) {
+            console.error('Google userinfo login error:', err.message);
+            if (err.code === 11000) {
+                // Race condition — find and log in the existing user
+                try {
+                    const email    = (req.body.userInfo?.email || '').trim().toLowerCase();
+                    const existing = await User.findOne({ email });
+                    if (existing) {
+                        req.session.userId  = existing._id;
+                        existing.lastLogin  = new Date();
+                        existing.loginCount = (existing.loginCount || 0) + 1;
+                        await existing.save();
+                        return res.json({
+                            success: true, message: 'Welcome back!',
+                            user: { id: existing._id, name: existing.name, email: existing.email, profilePicture: existing.profilePicture },
+                        });
+                    }
+                } catch (_) {}
+            }
+            res.status(500).json({ success: false, message: 'Server error. Please try again.' });
+        }
+    });
+
     // ── Login ────────────────────────────────────────────────────────────
     app.post('/api/login', authLimiter, async (req, res) => {        try {
             const { email, password, googleToken, accessToken, googleUserInfo } = req.body;
