@@ -317,6 +317,7 @@ async function handleGoogleLogin(response) {
 
 // Triggered by the "Continue with Google" button.
 // Uses initTokenClient — always opens a popup, works on all devices.
+// Sends the ID token (same as handleGoogleLogin) so both paths hit /api/signup.
 function triggerGoogleSignIn() {
     if (_googleLoginInFlight) return;
 
@@ -340,14 +341,33 @@ function triggerGoogleSignIn() {
                     return;
                 }
                 try {
-                    // Fetch user profile with the access token
+                    // id_token is returned when openid scope is included —
+                    // send it to the same /api/signup endpoint the laptop uses
+                    const idToken = tokenResponse.id_token;
+                    if (idToken) {
+                        const res  = await fetch('/api/signup', {
+                            method:  'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body:    JSON.stringify({ googleToken: idToken })
+                        });
+                        const data = await res.json();
+                        if (data.success) {
+                            currentUser = data.user;
+                            closeLoginModal();
+                            location.reload();
+                            return;
+                        }
+                        _showLoginError(data.message || 'Sign-in failed. Please try again.');
+                        return;
+                    }
+
+                    // id_token not returned — fall back to userinfo endpoint
                     const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
                         headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
                     });
                     const userInfo = await infoRes.json();
                     if (!userInfo.sub) throw new Error('No user info returned');
 
-                    // Send to server — no code exchange, no redirect_uri issues
                     const res  = await fetch('/api/signup/google-userinfo', {
                         method:  'POST',
                         headers: { 'Content-Type': 'application/json' },
