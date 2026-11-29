@@ -289,8 +289,8 @@ function handleModalBackdropClick(e) {
     if (e.target === document.getElementById('loginModal')) closeLoginModal();
 }
 
-// Called by Google Sign-In button via data-callback (GIS One Tap — desktop fallback)
-let _googleLoginInFlight = false;   // debounce double-fire on mobile
+// Called by GIS g_id_signin button on all devices
+let _googleLoginInFlight = false;
 async function handleGoogleLogin(response) {
     if (_googleLoginInFlight) return;
     _googleLoginInFlight = true;
