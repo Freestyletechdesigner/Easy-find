@@ -65,6 +65,23 @@ async function verifyGoogleToken(token) {
     };
 }
 
+// ── Derive a display name from an email prefix ────────────────────────────
+// "john.doe123@gmail.com" → "John Doe"
+// "johndoe@yahoo.com"     → "Johndoe"
+function _nameFromEmail(email) {
+    const prefix  = (email || '').split('@')[0];
+    const cleaned = prefix
+        .replace(/[._\-\+]/g, ' ')
+        .replace(/\d+/g, '')
+        .trim();
+    if (!cleaned) return prefix;
+    return cleaned
+        .split(' ')
+        .filter(w => w.length > 0)
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(' ');
+}
+
 // ── Module export ──────────────────────────────────────────────────────────
 module.exports = function(app) {
 
@@ -140,9 +157,132 @@ module.exports = function(app) {
         }
     });
 
-    // ── Login ────────────────────────────────────────────────────────────
-    app.post('/api/login', authLimiter, async (req, res) => {
+    // ── Email + Password login ───────────────────────────────────────────
+    // Creates an account if the email doesn't exist yet, using the nameHint
+    // derived from the email prefix on the client side.
+    app.post('/api/login/email', authLimiter, async (req, res) => {
         try {
+            const { email, password, nameHint } = req.body;
+            if (!email || !password)
+                return res.status(400).json({ success: false, message: 'Email and password are required.' });
+
+            const cleanEmail = email.trim().toLowerCase();
+            let user = await User.findOne({ email: cleanEmail });
+
+            if (user) {
+                // Existing account — verify password
+                const bcrypt = require('bcryptjs');
+                const ok = await bcrypt.compare(password, user.password);
+                if (!ok) return res.status(401).json({ success: false, message: 'Incorrect password.' });
+                if (user.status !== 'active')
+                    return res.status(401).json({ success: false, message: 'Account inactive. Contact support.' });
+            } else {
+                // New account — create with the provided password
+                if (password.length < 6)
+                    return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+                const derivedName = nameHint?.trim() || _nameFromEmail(cleanEmail);
+                user = new User({
+                    name:            derivedName,
+                    email:           cleanEmail,
+                    password,                        // pre-save hook hashes it
+                    status:          'active',
+                    registrationDate: new Date(),
+                    loginCount:      0,
+                    ipAddress:       req.ip || req.socket?.remoteAddress
+                });
+                await user.save();
+            }
+
+            req.session.userId  = user._id;
+            user.lastLogin      = new Date();
+            user.loginCount     = (user.loginCount || 0) + 1;
+            await user.save();
+
+            return res.json({
+                success: true,
+                message: 'Welcome!',
+                user: { id: user._id, name: user.name, email: user.email, profilePicture: user.profilePicture }
+            });
+        } catch (err) {
+            console.error('Email login error:', err);
+            if (err.code === 11000)
+                return res.status(400).json({ success: false, message: 'Account already exists. Try signing in.' });
+            res.status(500).json({ success: false, message: 'Server error. Please try again.' });
+        }
+    });
+
+    // ── Google authorization-code exchange ───────────────────────────────
+    // Called by the initCodeClient popup flow — the server exchanges the code
+    // for tokens using the google-auth-library.
+    app.post('/api/signup/google-code', authLimiter, async (req, res) => {
+        try {
+            const { code } = req.body;
+            if (!code) return res.status(400).json({ success: false, message: 'No authorization code provided.' });
+
+            // Exchange code for tokens
+            const { tokens } = await client.getToken({
+                code,
+                redirect_uri: 'postmessage',   // required for popup / no-redirect flow
+            });
+            if (!tokens.id_token)
+                return res.status(401).json({ success: false, message: 'Google did not return an ID token.' });
+
+            // Verify and decode the ID token
+            let googleData;
+            try { googleData = await verifyGoogleToken(tokens.id_token); }
+            catch (e) { return res.status(401).json({ success: false, message: 'Google authentication failed.' }); }
+
+            const { email, name, googleId, picture } = googleData;
+            let user = await User.findOne({ email });
+
+            if (user) {
+                if (!user.googleId) { user.googleId = googleId; await user.save(); }
+            } else {
+                const randomPassword = crypto.randomBytes(16).toString('hex') + 'Aa1!';
+                user = new User({
+                    name, email, password: randomPassword, googleId,
+                    profilePicture:  picture || null,
+                    status:          'active',
+                    registrationDate: new Date(),
+                    loginCount:      0,
+                    ipAddress:       req.ip || req.socket?.remoteAddress
+                });
+                await user.save();
+            }
+
+            req.session.userId  = user._id;
+            user.lastLogin      = new Date();
+            user.loginCount     = (user.loginCount || 0) + 1;
+            await user.save();
+
+            return res.json({
+                success: true,
+                message: 'Welcome!',
+                user: { id: user._id, name: user.name, email: user.email, profilePicture: user.profilePicture }
+            });
+        } catch (err) {
+            console.error('Google code exchange error:', err.message);
+            if (err.code === 11000) {
+                try {
+                    const existing = await User.findOne({ email: err.keyValue?.email });
+                    if (existing) {
+                        req.session.userId  = existing._id;
+                        existing.lastLogin  = new Date();
+                        existing.loginCount = (existing.loginCount || 0) + 1;
+                        await existing.save();
+                        return res.json({
+                            success: true, message: 'Welcome back!',
+                            user: { id: existing._id, name: existing.name, email: existing.email, profilePicture: existing.profilePicture }
+                        });
+                    }
+                } catch (_) {}
+            }
+            res.status(500).json({ success: false, message: 'Server error. Please try again.' });
+        }
+    });
+
+    // ── Login ────────────────────────────────────────────────────────────
+    app.post('/api/login', authLimiter, async (req, res) => {        try {
             const { email, password, googleToken, accessToken, googleUserInfo } = req.body;
             let targetEmail = '';
 

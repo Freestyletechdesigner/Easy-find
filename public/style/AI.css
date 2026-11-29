@@ -253,6 +253,100 @@ body {
 .google-signin-btn:hover  { background: #f8f9fa; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .google-signin-btn:active { background: #f1f3f4; }
 
+/* ── Login tabs ──────────────────────────────────────────────────────────── */
+.login-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid #eee;
+  margin-bottom: 20px;
+}
+.login-tab {
+  flex: 1;
+  padding: 9px 0;
+  font-size: 14px;
+  font-weight: 600;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  color: #888;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+  font-family: inherit;
+}
+.login-tab.active {
+  color: var(--brand, #103e3c);
+  border-bottom-color: var(--brand, #103e3c);
+}
+
+/* ── Email login form ────────────────────────────────────────────────────── */
+.email-login-form { display: flex; flex-direction: column; gap: 14px; }
+
+.email-input-group { display: flex; flex-direction: column; gap: 5px; }
+
+.email-input-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.email-input-field {
+  width: 100%;
+  padding: 10px 13px;
+  border: 1.5px solid #dadce0;
+  border-radius: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #222;
+  background: #fff;
+  outline: none;
+  transition: border-color .15s;
+  box-sizing: border-box;
+}
+.email-input-field:focus { border-color: var(--brand, #103e3c); }
+.email-input-name { background: #f8f9fa; color: #555; font-style: italic; }
+
+.email-pw-wrap { position: relative; }
+.email-pw-wrap .email-input-field { padding-right: 42px; }
+.email-pw-toggle {
+  position: absolute; right: 10px; top: 50%;
+  transform: translateY(-50%);
+  background: none; border: none; cursor: pointer;
+  color: #888; font-size: 14px; padding: 4px;
+}
+
+.email-login-btn {
+  width: 100%;
+  padding: 11px;
+  background: var(--brand, #103e3c);
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: opacity .15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.email-login-btn:hover   { opacity: .88; }
+.email-login-btn:disabled { opacity: .55; cursor: default; }
+
+/* ── Login error message ─────────────────────────────────────────────────── */
+.login-error-msg {
+  color: #ef4444;
+  font-size: 13px;
+  margin-top: 10px;
+  text-align: center;
+  min-height: 18px;
+}
+
 .modal-terms {
   font-size: 11px; color: #999; line-height: 1.5;
 }

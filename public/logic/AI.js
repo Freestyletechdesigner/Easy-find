@@ -292,7 +292,7 @@ function handleModalBackdropClick(e) {
 // Called by Google Sign-In button via data-callback (GIS One Tap — desktop fallback)
 let _googleLoginInFlight = false;   // debounce double-fire on mobile
 async function handleGoogleLogin(response) {
-    if (_googleLoginInFlight) return;   // ignore duplicate callback
+    if (_googleLoginInFlight) return;
     _googleLoginInFlight = true;
     try {
         const res  = await fetch('/api/signup', {
@@ -315,76 +315,161 @@ async function handleGoogleLogin(response) {
     }
 }
 
-// Triggered by the "Continue with Google" button — uses OAuth2 popup flow
-// which works reliably on both mobile and desktop without redirect issues
+// Triggered by the "Continue with Google" button.
+// Uses initCodeClient (authorization code flow) which works on all devices —
+// no redirect, no blank page, no FedCM issues.
 function triggerGoogleSignIn() {
     if (_googleLoginInFlight) return;
 
-    // Extract the client ID injected by the server into the g_id_onload div
     const clientId = document.getElementById('g_id_onload')?.dataset?.client_id;
-    if (!clientId) {
-        _showLoginError('Google Sign-In is not configured. Please try again later.');
+    if (!clientId || clientId === 'YOUR_GOOGLE_CLIENT_ID') {
+        // Fallback: open Google accounts page in a new tab on misconfigured environments
+        _showLoginError('Google Sign-In is unavailable. Please use Email login instead.');
+        switchLoginTab('email');
         return;
     }
 
-    const tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: clientId,
-        scope: 'openid email profile',
-        callback: async (tokenResponse) => {
-            if (tokenResponse.error) {
-                _showLoginError('Google sign-in was cancelled or failed.');
-                _googleLoginInFlight = false;
-                return;
-            }
-            // Exchange access token for user info, then sign in
-            try {
-                const infoRes  = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                    headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
-                });
-                const info = await infoRes.json();
-                if (!info.sub) throw new Error('No user info');
-
-                // Build a credential token via the id_token approach if available,
-                // otherwise use the access token path via /api/login
-                const res  = await fetch('/api/login', {
-                    method:  'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body:    JSON.stringify({ accessToken: tokenResponse.access_token, googleUserInfo: info })
-                });
-                const data = await res.json();
-                if (data.success) {
-                    currentUser = data.user;
-                    closeLoginModal();
-                    location.reload();
-                } else {
-                    _showLoginError(data.message || 'Sign-in failed. Please try again.');
-                }
-            } catch (e) {
-                _showLoginError('Sign-in failed. Please try again.');
-            } finally {
-                _googleLoginInFlight = false;
-            }
-        },
-    });
-
     _googleLoginInFlight = true;
-    tokenClient.requestAccessToken({ prompt: 'select_account' });
+
+    try {
+        const codeClient = google.accounts.oauth2.initCodeClient({
+            client_id:    clientId,
+            scope:        'openid email profile',
+            ux_mode:      'popup',
+            callback:     async (codeResponse) => {
+                if (codeResponse.error) {
+                    _showLoginError('Google sign-in was cancelled.');
+                    _googleLoginInFlight = false;
+                    return;
+                }
+                // Send the authorization code to the server for exchange
+                try {
+                    const res  = await fetch('/api/signup/google-code', {
+                        method:  'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body:    JSON.stringify({ code: codeResponse.code })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        currentUser = data.user;
+                        closeLoginModal();
+                        location.reload();
+                    } else {
+                        _showLoginError(data.message || 'Sign-in failed. Please try again.');
+                    }
+                } catch (e) {
+                    _showLoginError('Sign-in failed. Please try again.');
+                } finally {
+                    _googleLoginInFlight = false;
+                }
+            },
+            error_callback: (err) => {
+                _showLoginError('Google sign-in failed. Please try Email login instead.');
+                _googleLoginInFlight = false;
+            }
+        });
+        codeClient.requestCode();
+    } catch (e) {
+        _showLoginError('Google Sign-In unavailable. Please use Email login instead.');
+        _googleLoginInFlight = false;
+        switchLoginTab('email');
+    }
+}
+
+// ── Login tab switcher ─────────────────────────────────────────────────────
+function switchLoginTab(tab) {
+    document.getElementById('loginPaneGoogle').style.display = tab === 'google' ? '' : 'none';
+    document.getElementById('loginPaneEmail').style.display  = tab === 'email'  ? '' : 'none';
+    document.getElementById('tabGoogle').classList.toggle('active', tab === 'google');
+    document.getElementById('tabEmail').classList.toggle('active',  tab === 'email');
+    _showLoginError('');
+}
+
+// ── Email name preview ─────────────────────────────────────────────────────
+// Derives a display name from the email prefix as the user types
+function previewNameFromEmail() {
+    const email = (document.getElementById('loginEmail')?.value || '').trim();
+    const nameInput  = document.getElementById('loginNamePreview');
+    const nameGroup  = document.getElementById('namePreviewGroup');
+    if (!nameInput || !nameGroup) return;
+
+    if (email.includes('@')) {
+        const prefix = email.split('@')[0];
+        // Convert "john.doe123" → "John Doe" / "johndoe" → "Johndoe"
+        const derived = prefix
+            .replace(/[._\-\+]/g, ' ')
+            .replace(/\d+/g, '')
+            .trim()
+            .split(' ')
+            .filter(w => w.length > 0)
+            .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+            .join(' ') || prefix;
+        nameInput.value      = derived;
+        nameGroup.style.display = '';
+    } else {
+        nameInput.value      = '';
+        nameGroup.style.display = 'none';
+    }
+}
+
+// ── Password visibility toggle ─────────────────────────────────────────────
+function togglePasswordView() {
+    const pw  = document.getElementById('loginPassword');
+    const ico = document.getElementById('pwEyeIcon');
+    if (!pw) return;
+    const show = pw.type === 'password';
+    pw.type    = show ? 'text' : 'password';
+    if (ico) { ico.className = show ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'; }
+}
+
+// ── Email / password login ─────────────────────────────────────────────────
+async function submitEmailLogin() {
+    const email    = (document.getElementById('loginEmail')?.value    || '').trim();
+    const password = (document.getElementById('loginPassword')?.value || '').trim();
+    const namePreview = (document.getElementById('loginNamePreview')?.value || '').trim();
+
+    if (!email)    return _showLoginError('Please enter your email address.');
+    if (!password) return _showLoginError('Please enter your password.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+                   return _showLoginError('Please enter a valid email address.');
+
+    const btn     = document.getElementById('emailLoginBtn');
+    const btnText = document.getElementById('emailLoginBtnText');
+    const spinner = document.getElementById('emailLoginSpinner');
+    if (btn) btn.disabled = true;
+    if (btnText) btnText.style.display = 'none';
+    if (spinner) spinner.style.display = '';
+
+    try {
+        const res  = await fetch('/api/login/email', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ email, password, nameHint: namePreview })
+        });
+        const data = await res.json();
+        if (data.success) {
+            currentUser = data.user;
+            closeLoginModal();
+            location.reload();
+        } else {
+            _showLoginError(data.message || 'Login failed. Please try again.');
+        }
+    } catch (_) {
+        _showLoginError('Network error. Please try again.');
+    } finally {
+        if (btn)     btn.disabled = false;
+        if (btnText) btnText.style.display = '';
+        if (spinner) spinner.style.display = 'none';
+    }
 }
 
 function _showLoginError(msg) {
-    const modal = document.getElementById('loginModal');
-    if (!modal) return;
-    let errEl = modal.querySelector('.login-error-msg');
-    if (!errEl) {
-        errEl = document.createElement('p');
-        errEl.className = 'login-error-msg';
-        errEl.style.cssText = 'color:#ef4444;font-size:13px;margin-top:10px;text-align:center;';
-        const terms = modal.querySelector('.modal-terms');
-        if (terms) terms.before(errEl);
-        else modal.querySelector('.login-modal')?.appendChild(errEl);
-    }
-    errEl.textContent = msg;
-    setTimeout(() => { errEl.textContent = ''; }, 5000);
+    const errEl = document.getElementById('loginErrorMsg');
+    if (!errEl) return;
+    if (!msg) { errEl.style.display = 'none'; errEl.textContent = ''; return; }
+    errEl.textContent   = msg;
+    errEl.style.display = 'block';
+    if (msg) setTimeout(() => { errEl.style.display = 'none'; errEl.textContent = ''; }, 5000);
 }
 
 async function logout() {
