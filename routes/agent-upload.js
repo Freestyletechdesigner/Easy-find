@@ -80,11 +80,13 @@ if (!fs.existsSync(UPLOAD_DIR)) {
 // Store in memory buffer so sharp can optimize pixel payloads before writing to disk
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        // Ensure this folder exists!
-        cb(null, UPLOAD_DIR); 
+        // Re-check at request time in case the directory was deleted
+        fs.mkdir(UPLOAD_DIR, { recursive: true }, (err) => {
+            if (err) return cb(err);
+            cb(null, UPLOAD_DIR);
+        });
     },
     filename: (req, file, cb) => {
-        // Generate a unique filename
         cb(null, Date.now() + '-' + file.originalname);
     }
 });

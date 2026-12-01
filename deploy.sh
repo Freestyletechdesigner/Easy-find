@@ -191,8 +191,8 @@ server {
     listen 80;
     server_name easyfind.com.ng www.easyfind.com.ng;
 
-    # Increase body size for image uploads
-    client_max_body_size 20M;
+    # Increase body size for file uploads (images + video)
+    client_max_body_size 200M;
 
     # Proxy everything to Node.js
     location / {

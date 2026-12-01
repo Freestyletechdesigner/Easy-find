@@ -217,49 +217,45 @@ document.addEventListener('DOMContentLoaded', () => {
         if (input) input.value = Array.from(selectedFeatures).join(',');
     }
 
-    // ── Image Upload & Drag-Drop ──────────────────────────
-    const propertyForm = document.getElementById('propertyForm');
-
-    // Live price formatter for post form
-    const postPriceInput = document.getElementById('postPrice')
-        || (propertyForm && propertyForm.querySelector('[name="price"]'));
-    if (postPriceInput) {
-        postPriceInput.addEventListener('input', function () {
-            const raw = this.value.replace(/[^0-9]/g, '');
-            this.value = raw ? Number(raw).toLocaleString('en-NG') : '';
-            const len = this.value.length;
-            this.setSelectionRange(len, len);
-        });
-    }
-
+    // ── Combined media upload (images + video in one input) ──────────────
     const imageInput = document.getElementById('fileInput');
     const imagePreviewContainer = document.getElementById('imagePreviewContainer');
     
-    // Explicit array declaration to prevent ReferenceErrors during execution
     let selectedImages = [];
 
-    // ── Video upload (1 video max) ────────────────────────
-    const videoInput = document.getElementById('videoInput');
-    let selectedVideo = null;
+    // Separate video state — still submitted as field name "video"
+    const videoInput   = document.createElement('input');
+    videoInput.type    = 'file';
+    videoInput.name    = 'video';
+    videoInput.id      = 'videoInput';
+    videoInput.accept  = 'video/mp4,video/quicktime,video/webm,video/x-msvideo';
+    videoInput.style.display = 'none';
+    document.body.appendChild(videoInput);
+    let selectedVideo  = null;
 
-    if (videoInput) {
-        videoInput.addEventListener('click', (e) => e.stopPropagation());
-        videoInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            const validTypes = ['video/mp4', 'video/quicktime', 'video/webm', 'video/x-msvideo'];
-            if (!validTypes.includes(file.type)) {
-                alertBox.error('Invalid File', 'Please select a valid video file (MP4, MOV, WEBM, AVI)');
-                videoInput.value = '';
-                return;
+    if (imageInput) {
+        imageInput.addEventListener('click', (e) => e.stopPropagation());
+        imageInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            const imageFiles = files.filter(f => f.type.startsWith('image/'));
+            const videoFiles = files.filter(f => f.type.startsWith('video/'));
+
+            // Handle images
+            if (imageFiles.length) handleFiles(imageFiles, false);
+
+            // Handle video — only the first one
+            if (videoFiles.length) {
+                const file = videoFiles[0];
+                if (file.size > 200 * 1024 * 1024) {
+                    alertBox.error('File Too Large', 'Video must be under 200 MB');
+                    return;
+                }
+                selectedVideo = file;
+                renderVideoPreview(file);
             }
-            if (file.size > 200 * 1024 * 1024) {
-                alertBox.error('File Too Large', 'Video must be under 200 MB');
-                videoInput.value = '';
-                return;
-            }
-            selectedVideo = file;
-            renderVideoPreview(file);
+
+            // Reset input so the same file can be re-selected
+            e.target.value = '';
         });
     }
 
@@ -279,14 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const container = document.getElementById('videoPreviewContainer');
         if (container) container.innerHTML = '';
         if (videoInput) videoInput.value = '';
-        const zone = document.getElementById('videoUploadZone');
-        if (zone) zone.style.display = '';
     };
-
-    // Setup drag & drop targets
-    const newPostDropZone = document.querySelector('#propertyForm .image-upload-zone');
-    const editPostDropZone = document.querySelector('#editPropertyForm .image-upload-zone');
-    const editFileInput = document.getElementById('editFileInput');
 
     function preventDefaults(e) {
         e.preventDefault();
@@ -350,6 +339,24 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // Initialize drag and drop on the unified zone and edit zone
+    const newPostDropZone = document.getElementById('mediaUploadZone');
+    const editPostDropZone = document.querySelector('#editPropertyForm .image-upload-zone');
+    const editFileInput = document.getElementById('editFileInput');
+
+    // Live price formatter for post form
+    const propertyForm = document.getElementById('propertyForm');
+    const postPriceInput = document.getElementById('postPrice')
+        || (propertyForm && propertyForm.querySelector('[name="price"]'));
+    if (postPriceInput) {
+        postPriceInput.addEventListener('input', function () {
+            const raw = this.value.replace(/[^0-9]/g, '');
+            this.value = raw ? Number(raw).toLocaleString('en-NG') : '';
+            const len = this.value.length;
+            this.setSelectionRange(len, len);
+        });
+    }
+
     // Configure drag action stylings and callback execution
     function setupDragAndDrop(dropZone, isEdit) {
         if (!dropZone) return;
@@ -383,12 +390,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupDragAndDrop(newPostDropZone, false);
     setupDragAndDrop(editPostDropZone, true);
 
-    // Stop click events bubbling up from input elements to parent divs to prevent recursive click loops
-    if (imageInput) {
-        imageInput.addEventListener('click', (e) => e.stopPropagation());
-        imageInput.addEventListener('change', (e) => handleFiles(e.target.files, false));
-    }
-
+    // Stop click events on edit input from bubbling
     if (editFileInput) {
         editFileInput.addEventListener('click', (e) => e.stopPropagation());
         editFileInput.addEventListener('change', (e) => handleFiles(e.target.files, true));

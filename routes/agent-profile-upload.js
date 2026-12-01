@@ -9,11 +9,13 @@ const uploadDir = path.join(ROOT, 'agent-profiles');
 // memoryStorage to process image in RAM
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        // Ensure this folder exists!
-        cb(null, uploadDir); 
+        // Ensure directory exists before multer tries to write
+        const fsp = require('fs').promises;
+        fsp.mkdir(uploadDir, { recursive: true })
+            .then(() => cb(null, uploadDir))
+            .catch(err => cb(err));
     },
     filename: (req, file, cb) => {
-        // Generate a unique filename
         cb(null, Date.now() + '-' + file.originalname);
     }
 });
@@ -61,15 +63,9 @@ const agentProfileUpload = (app) => {
             }
 
             const agentId = req.session.agent.id;
-            const uploadDir = path.join(ROOT, 'agent-profiles');
-            
-            // Forces all saved files to have a hardcoded .webp extension
             const filename = `${agentId}_${Date.now()}.webp`;
             const finalPath = path.join(uploadDir, filename);
             const profilePicturePath = `/agent-profiles/${filename}`;
-
-            // Create directory if it doesn't exist
-            await fs.mkdir(uploadDir, { recursive: true });
 
             // Find agent first to handle verification and cleanup safely
             const agent = await AgentUser.findById(agentId);
