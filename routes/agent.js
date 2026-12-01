@@ -125,12 +125,18 @@ const agent = (app) => {
         check('email').optional({ checkFalsy: true }).isEmail().normalizeEmail().withMessage('Invalid email'),
     ], async (req, res) => {
         
-        const { email, password, googleToken } = req.body;
+        const { email, password, googleToken, accessToken, googleUserInfo } = req.body;
         let targetEmail = email;
         let googleId = null;
     
         try {
-            if (googleToken) {
+            // ── OAuth2 access token fallback (mobile popup flow) ──────────
+            if (accessToken && googleUserInfo?.sub) {
+                targetEmail = (googleUserInfo.email || '').trim().toLowerCase();
+                googleId    = googleUserInfo.sub;
+                if (!targetEmail) return res.status(400).json({ success: false, message: 'No email from Google.' });
+                // Fall through to the agent lookup below
+            } else if (googleToken) {
                 try {
                     const ticket = await client.verifyIdToken({
                         idToken: googleToken,
@@ -174,7 +180,8 @@ const agent = (app) => {
             }
     
             // 4. SECURITY CHECK: Verify Password OR bind/verify Google link mapping
-            if (!googleToken) {
+            const isGoogleLogin = !!(googleToken || (accessToken && googleUserInfo));
+            if (!isGoogleLogin) {
                 const isPasswordValid = await agent.comparePassword(password);
                 if (!isPasswordValid) {
                     return res.status(401).json({ success: false, message: 'Invalid email or password.' });

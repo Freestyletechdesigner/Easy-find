@@ -300,8 +300,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const newFiles = [];
 
         for (const file of Array.from(files)) {
+            // Skip videos — they are handled by the video path, not here
+            if (file.type.startsWith('video/')) continue;
+
             if (!file.type.startsWith('image/')) {
-                alertBox.error('Invalid File', `${file.name} is not an image file`);
+                alertBox.error('Invalid File', `${file.name} is not a supported image file`);
                 continue;
             }
 
@@ -380,8 +383,25 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         dropZone.addEventListener('drop', (e) => {
-            if (e.dataTransfer && e.dataTransfer.files) {
-                handleFiles(e.dataTransfer.files, isEdit);
+            if (!e.dataTransfer?.files) return;
+            const files = Array.from(e.dataTransfer.files);
+
+            if (!isEdit) {
+                // Route videos separately, images to handleFiles
+                const imageFiles = files.filter(f => f.type.startsWith('image/'));
+                const videoFiles = files.filter(f => f.type.startsWith('video/'));
+                if (imageFiles.length) handleFiles(imageFiles, false);
+                if (videoFiles.length) {
+                    const file = videoFiles[0];
+                    if (file.size > 200 * 1024 * 1024) {
+                        alertBox.error('File Too Large', 'Video must be under 200 MB');
+                        return;
+                    }
+                    selectedVideo = file;
+                    renderVideoPreview(file);
+                }
+            } else {
+                handleFiles(files, true);
             }
         });
     }
