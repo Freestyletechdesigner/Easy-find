@@ -321,6 +321,21 @@ async function handleGoogleLogin(response) {
 function triggerGoogleSignIn() {
     if (_googleLoginInFlight) return;
 
+    // Check GIS library is loaded — on slow mobile connections it may not be yet
+    if (typeof google === 'undefined' || !google?.accounts?.oauth2) {
+        _showLoginError('Google Sign-In is loading. Please try again in a moment.');
+        // Auto-retry once after 1.5s
+        setTimeout(() => {
+            if (typeof google !== 'undefined' && google?.accounts?.oauth2) {
+                triggerGoogleSignIn();
+            } else {
+                _showLoginError('Google Sign-In unavailable. Please use Email login.');
+                switchLoginTab('email');
+            }
+        }, 1500);
+        return;
+    }
+
     const clientId = document.getElementById('g_id_onload')?.dataset?.client_id;
     if (!clientId || clientId === 'YOUR_GOOGLE_CLIENT_ID') {
         _showLoginError('Google Sign-In is unavailable. Please use Email login instead.');
