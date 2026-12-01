@@ -499,9 +499,9 @@ window.submitProperty = async function () {
     const spinner = submitBtn.querySelector('.spinner');
     const btnText = submitBtn.querySelector('.btn-text');
 
-    // 1. Image validation check using your custom alertBox UI file
-    if (!selectedImages || selectedImages.length === 0) {
-        alertBox.warning('No Images', 'Please upload at least one image');
+    // 1. Media validation — require at least one image OR a video
+    if ((!selectedImages || selectedImages.length === 0) && !selectedVideo) {
+        alertBox.warning('No Media', 'Please upload at least one image or a video');
         return;
     }
 
@@ -639,14 +639,25 @@ window.submitProperty = async function () {
             method: 'POST', 
             body: formData 
         });
-        const data = await response.json();
+
+        // Handle Nginx 413 (payload too large) before trying to parse JSON
+        if (response.status === 413) {
+            alertBox.error('File Too Large', 'Your files are too large for the server. Try reducing the number of images or video size.');
+            return;
+        }
+
+        let data;
+        try {
+            data = await response.json();
+        } catch (_) {
+            alertBox.error('Error', `Server returned an unexpected response (${response.status}). Check server logs.`);
+            return;
+        }
 
         if (response.ok && data.success) {
             alertBox.success('Success', 'Property posted successfully! make sure to click on Deal Close after sale', () => {
-                // Clear out map coordinate inputs completely so the next listing is clean
                 if (latInput) latInput.value = '';
                 if (lngInput) lngInput.value = '';
-                
                 closeModal();
                 if (typeof loadProperties === 'function') {
                     loadProperties(true);
