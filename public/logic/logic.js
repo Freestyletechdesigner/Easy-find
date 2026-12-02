@@ -128,21 +128,14 @@
     const isLand     = (p.type  || '').toLowerCase() === 'land';
     const isClosed   = p.isClosed === true;
     const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
-    const mediaHtml = isVideoThumb
-        ? `<video src="${videoSrc}#t=0.1" preload="metadata" muted playsinline
-                style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}"
-                onloadedmetadata="this.currentTime=0.1"></video>
-           <span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-                background:rgba(0,0,0,0.5);border-radius:50%;width:40px;height:40px;
-                display:flex;align-items:center;justify-content:center;pointer-events:none;">
-                <i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i>
-           </span>`
-        : imgSrc
-            ? `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`
-            : `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;
-                    justify-content:center;${filterStyle}">
-                    <i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i>
-               </div>`;
+    let mediaHtml;
+    if (isVideoThumb) {
+        mediaHtml = `<video src="${videoSrc}#t=0.1" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}" onloadedmetadata="this.currentTime=0.1"></video><span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.5);border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;pointer-events:none;"><i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i></span>`;
+    } else if (imgSrc) {
+        mediaHtml = `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`;
+    } else {
+        mediaHtml = `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;justify-content:center;${filterStyle}"><i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i></div>`;
+    }
 
     return `
         <div class="listing-card" data-title="${p.title}, ${p.type || 'Property'}" data-location="${p.location || 'N/A'}" data-price="${p.price}" data-room="${p.beds || 0} , ${p.baths || 0}" style="${isClosed ? 'opacity: 0.95;' : ''}">
