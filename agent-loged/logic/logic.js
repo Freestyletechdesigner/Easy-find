@@ -1009,19 +1009,32 @@ window.toggleDeal = async function(id, isClosed) {
     });
 
 function propertyCard(p) {
-        const hasImages = p.imageNames && p.imageNames.length > 0;
-        const imgSrc = hasImages
-            ? `/agent-loged/upload-property/${p.imageNames[0]}`
-            : 'profile.png';
+        const hasImages  = p.imageNames && p.imageNames.length > 0;
+
+        // Build the correct image src — handle three cases:
+        // 1. Full path already (e.g. /image/IMG_7296.JPG from scraper)
+        // 2. Just a filename → prepend upload dir
+        // 3. No images → no src (video will take over or placeholder)
+        function _resolveImgSrc(name) {
+            if (!name) return null;
+            if (name.startsWith('/') || name.startsWith('http')) return name;
+            return `/agent-loged/upload-property/${encodeURIComponent(name)}`;
+        }
+
+        const imgSrc   = hasImages ? _resolveImgSrc(p.imageNames[0]) : null;
         const videoSrc = p.videoName
             ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
             : null;
-
-        // If no images but has video, show video thumbnail; otherwise show image
-        const mediaSrc = !hasImages && videoSrc ? videoSrc : imgSrc;
         const isVideoThumb = !!videoSrc;
+        const price      = Number(p.price).toLocaleString();
+        const date       = new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        const isLand     = (p.type || '').toLowerCase() === 'land';
+        const isVerified = (p.stand || '').toLowerCase() === 'verified agent';
+        const isClosed   = p.isClosed === true;
         const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
 
+        // Video thumbnail with play overlay, or plain image, or placeholder
+        const mediaSrc = isVideoThumb ? videoSrc : imgSrc;
         const mediaHtml = isVideoThumb
             ? `<video src="${mediaSrc}#t=0.1" preload="metadata" muted playsinline
                     style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}"
@@ -1031,13 +1044,12 @@ function propertyCard(p) {
                     display:flex;align-items:center;justify-content:center;pointer-events:none;">
                     <i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i>
                </span>`
-            : `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`;
-
-        const price = Number(p.price).toLocaleString();
-        const date = new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-        const isLand = (p.type || '').toLowerCase() === 'land';
-        const isVerified = (p.stand || '').toLowerCase() === 'verified agent';
-        const isClosed = p.isClosed === true; 
+            : imgSrc
+                ? `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`
+                : `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;
+                        justify-content:center;flex-direction:column;gap:6px;${filterStyle}">
+                        <i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i>
+                   </div>`; 
 
         // Explicitly forces opacity and transform values inline to bypass legacy stylesheet classes cleanly
         return `

@@ -93,8 +93,10 @@
                 }
                 // render each post as a selectable item
                 list.innerHTML = data.property.map(p => {
-                    const img   = p.imageNames && p.imageNames.length
-                        ? `/agent-loged/upload-property/${p.imageNames[0]}`
+                    const img = p.imageNames && p.imageNames.length
+                        ? (p.imageNames[0].startsWith('/') || p.imageNames[0].startsWith('http')
+                            ? p.imageNames[0]
+                            : `/agent-loged/upload-property/${encodeURIComponent(p.imageNames[0])}`)
                         : '/icon/home icon.png';
                     const price = Number(p.price).toLocaleString();
                     return `

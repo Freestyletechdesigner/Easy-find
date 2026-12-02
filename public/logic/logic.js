@@ -111,9 +111,14 @@
         // set the card function up 
  function  propertyCard(p) {
     const hasImages = p.imageNames && p.imageNames.length > 0;
-    const imgSrc = hasImages
-        ? `/agent-loged/upload-property/${p.imageNames[0]}`
-        : 'profile.png';
+
+    function _resolveImgSrc(name) {
+        if (!name) return null;
+        if (name.startsWith('/') || name.startsWith('http')) return name;
+        return `/agent-loged/upload-property/${encodeURIComponent(name)}`;
+    }
+
+    const imgSrc   = hasImages ? _resolveImgSrc(p.imageNames[0]) : null;
     const videoSrc = p.videoName
         ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
         : null;
@@ -132,7 +137,12 @@
                 display:flex;align-items:center;justify-content:center;pointer-events:none;">
                 <i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i>
            </span>`
-        : `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`;
+        : imgSrc
+            ? `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`
+            : `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;
+                    justify-content:center;${filterStyle}">
+                    <i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i>
+               </div>`;
 
     return `
         <div class="listing-card" data-title="${p.title}, ${p.type || 'Property'}" data-location="${p.location || 'N/A'}" data-price="${p.price}" data-room="${p.beds || 0} , ${p.baths || 0}" style="${isClosed ? 'opacity: 0.95;' : ''}">
@@ -1011,13 +1021,18 @@ if (loginForm) {
 
         const toast = document.createElement('div');
         toast.className = 'property-toast';
-        
-        const imgSrc = p.imageNames && p.imageNames.length
-            ? `/agent-loged/upload-property/${p.imageNames[0]}`
-            : 'profile.png';
-            
+
+        function _resolveToastImg(name) {
+            if (!name) return '/icon/home icon.png';
+            if (name.startsWith('/') || name.startsWith('http')) return name;
+            return `/agent-loged/upload-property/${encodeURIComponent(name)}`;
+        }
+        const toastImg = p.imageNames && p.imageNames.length
+            ? _resolveToastImg(p.imageNames[0])
+            : '/icon/home icon.png';
+
         toast.innerHTML = `
-            <img class="toast-img" src="${imgSrc}" alt="${p.type || 'Property'}">
+            <img class="toast-img" src="${toastImg}" alt="${p.type || 'Property'}">
             <div class="toast-body">
                 <div class="toast-badge">New Listing Posted!</div>
                 <h4 class="toast-title">${p.title || 'New Property'}</h4>

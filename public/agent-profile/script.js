@@ -166,7 +166,12 @@ function renderProfile(agent, listingCount, totalViews) {
 // ── Card template ─────────────────────────────────────
 function listingCard(p) {
     const hasImages  = p.imageNames?.length > 0;
-    const imgSrc     = hasImages ? `/agent-loged/upload-property/${p.imageNames[0]}` : '/icon/home icon.png';
+    function _resolveImgSrc(name) {
+        if (!name) return null;
+        if (name.startsWith('/') || name.startsWith('http')) return name;
+        return `/agent-loged/upload-property/${encodeURIComponent(name)}`;
+    }
+    const imgSrc     = hasImages ? _resolveImgSrc(p.imageNames[0]) : null;
     const videoSrc   = p.videoName ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}` : null;
     const isVideoThumb = !!videoSrc;
     const imgCount   = p.imageNames ? p.imageNames.length : 0;
@@ -185,7 +190,12 @@ function listingCard(p) {
                 display:flex;align-items:center;justify-content:center;pointer-events:none;">
                 <i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i>
            </span>`
-        : `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`;
+        : imgSrc
+            ? `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`
+            : `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;
+                    justify-content:center;${filterStyle}">
+                    <i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i>
+               </div>`;
 
     return `
         <div class="listing-card" data-title="${p.title || ''}, ${p.type || 'Property'}"
