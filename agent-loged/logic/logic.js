@@ -695,65 +695,22 @@ async function getCoordinatesWithFallback(locationText) {
         const searchText = `${locationText}, Enugu, Nigeria`;
         console.log('🌍 Geocoding:', searchText);
 
-        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchText)}&limit=5&addressdetails=1`;
+        // Use the server-side proxy to avoid CORS/User-Agent issues on mobile
+        const url = `/api/geocode?location=${encodeURIComponent(searchText)}`;
 
-        const response = await fetch(url, {
-            headers: {
-                'Accept-Language': 'en'
-            }
-        });
-
+        const response = await fetch(url);
         const data = await response.json();
-        console.log('📦 Nominatim Results:', data);
+        console.log('📦 Geocode result:', data);
 
-        if (!data || !data.length) {
+        if (!data || !data.success || !data.lat || !data.lng) {
             console.warn('❌ No location results returned');
             return null;
         }
 
-        const first = data[0];
-        const displayName = (first.display_name || '').toLowerCase();
-
-        // ── THE FIX: EXTRACT SIGNIFICANT KEYWORDS TO ACCURATELY VALIDATE LOCATIONS ──
-        const cleanWords = (str) => {
-            return str
-                .toLowerCase()
-                .normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "") // Strip accents/diacritics
-                .replace(/[^\w\s-]/g, ' ')       // Replace punctuation with whitespace
-                .split(/\s+/)
-                .filter(w => w.length > 1 && !['no', 'no.', 'street', 'road', 'layout', 'lane', 'avenue', 'close', 'enugu', 'nigeria'].includes(w));
-        };
-
-        const searchWords = cleanWords(locationText);
-
-        let matched = false;
-        if (searchWords.length === 0) {
-            // If the query only contained descriptors or place names, trust Nominatim's internal search matches
-            matched = true;
-        } else {
-            // Match succeeds if ANY of the primary area keywords overlap with the returned location profile
-            matched = searchWords.some(word => displayName.includes(word));
-        }
-
-        console.log('🔍 Relaxed Match Check:', {
-            searchWords,
-            result: displayName,
-            matched
-        });
-
-        if (!matched) {
-            console.warn('❌ Result does not match significant keywords of user input');
-            return null;
-        }
-
-        return {
-            lat: parseFloat(first.lat),
-            lon: parseFloat(first.lon)
-        };
+        return { lat: data.lat, lon: data.lng };
 
     } catch (error) {
-        console.error('❌ Nominatim API connection error:', error);
+        console.error('❌ Geocode API error:', error);
         return null;
     }
 }
@@ -1052,9 +1009,30 @@ window.toggleDeal = async function(id, isClosed) {
     });
 
 function propertyCard(p) {
-        const imgSrc = p.imageNames && p.imageNames.length
+        const hasImages = p.imageNames && p.imageNames.length > 0;
+        const imgSrc = hasImages
             ? `/agent-loged/upload-property/${p.imageNames[0]}`
             : 'profile.png';
+        const videoSrc = p.videoName
+            ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
+            : null;
+
+        // If no images but has video, show video thumbnail; otherwise show image
+        const mediaSrc = !hasImages && videoSrc ? videoSrc : imgSrc;
+        const isVideoThumb = !hasImages && !!videoSrc;
+        const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
+
+        const mediaHtml = isVideoThumb
+            ? `<video src="${mediaSrc}#t=0.1" preload="metadata" muted playsinline
+                    style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}"
+                    onloadedmetadata="this.currentTime=0.1"></video>
+               <span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+                    background:rgba(0,0,0,0.5);border-radius:50%;width:40px;height:40px;
+                    display:flex;align-items:center;justify-content:center;pointer-events:none;">
+                    <i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i>
+               </span>`
+            : `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`;
+
         const price = Number(p.price).toLocaleString();
         const date = new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
         const isLand = (p.type || '').toLowerCase() === 'land';
@@ -1064,9 +1042,9 @@ function propertyCard(p) {
         // Explicitly forces opacity and transform values inline to bypass legacy stylesheet classes cleanly
         return `
             <div class="property-card" id="card-${p._id}" data-property="${encodeURIComponent(JSON.stringify(p))}" style="opacity: 1 !important; transform: none !important; visibility: visible !important;">
-                <div class="card-image">
+                <div class="card-image" style="position:relative;overflow:hidden;">
                     <!-- Apply visual transparency filter when a property is closed -->
-                    <img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${isClosed ? 'filter: grayscale(80%) opacity(0.65);' : ''}">
+                    ${mediaHtml}
                     <span class="card-type-badge">${p.type || 'Property'}${p.title ? ', ' + p.title : ''}</span>
                     ${p.category ? `<span class="card-category-badge ${p.category}">${p.category === 'shortlet' ? 'Short-let' : p.category === 'rent' ? 'For Rent' : 'For Sale'}</span>` : ''}
                     ${isVerified ? `<span class="card-verified-badge"><i class="fa-solid fa-circle-check"></i></span>` : ''}

@@ -110,18 +110,34 @@
 
         // set the card function up 
  function  propertyCard(p) {
-    const imgSrc   = p.imageNames && p.imageNames.length
+    const hasImages = p.imageNames && p.imageNames.length > 0;
+    const imgSrc = hasImages
         ? `/agent-loged/upload-property/${p.imageNames[0]}`
         : 'profile.png';
+    const videoSrc = p.videoName
+        ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
+        : null;
+    const isVideoThumb = !hasImages && !!videoSrc;
     const price = Number(p.price).toLocaleString();
     const date = new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     const isLand     = (p.type  || '').toLowerCase() === 'land';
-    const isClosed   = p.isClosed === true; // <-- Check deal closed status
+    const isClosed   = p.isClosed === true;
+    const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
+    const mediaHtml = isVideoThumb
+        ? `<video src="${videoSrc}#t=0.1" preload="metadata" muted playsinline
+                style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}"
+                onloadedmetadata="this.currentTime=0.1"></video>
+           <span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+                background:rgba(0,0,0,0.5);border-radius:50%;width:40px;height:40px;
+                display:flex;align-items:center;justify-content:center;pointer-events:none;">
+                <i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i>
+           </span>`
+        : `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${filterStyle}">`;
 
     return `
         <div class="listing-card" data-title="${p.title}, ${p.type || 'Property'}" data-location="${p.location || 'N/A'}" data-price="${p.price}" data-room="${p.beds || 0} , ${p.baths || 0}" style="${isClosed ? 'opacity: 0.95;' : ''}">
-            <div class="card-image">
-                <img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" style="${isClosed ? 'filter: grayscale(80%) opacity(0.65);' : ''}">
+            <div class="card-image" style="position:relative;overflow:hidden;">
+                ${mediaHtml}
                 <span class="card-type-badge">${p.type || 'Property'}${p.title ? ', ' + p.title : ''}</span>
                 ${p.category ? `<span class="card-category-badge ${p.category}">${p.category === 'shortlet' ? 'Short-let' : p.category === 'rent' ? 'For Rent' : 'For Sale'}</span>` : ''}
                 <span class="card-verified-badge"><i class="fa-solid fa-circle-check"></i></span>

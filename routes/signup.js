@@ -90,18 +90,20 @@ async function _upsertGoogleUser({ email, name, googleId, picture, req }) {
     const randomPassword = crypto.randomBytes(16).toString('hex') + 'Aa1!';
     const ip = req?.ip || req?.socket?.remoteAddress || null;
 
+    // findOneAndUpdate with upsert — single atomic write, never touches `number` field
+    // setDefaultsOnInsert is intentionally OFF to prevent Mongoose applying schema
+    // defaults that could trigger the number_1 unique index on null values
     const user = await User.findOneAndUpdate(
         { email },
         {
             $setOnInsert: {
                 name,
                 email,
-                password:        randomPassword,
-                profilePicture:  picture || null,
-                status:          'active',
+                password:         randomPassword,
+                profilePicture:   picture || null,
+                status:           'active',
                 registrationDate: new Date(),
-                loginCount:      0,
-                ipAddress:       ip,
+                ipAddress:        ip,
             },
             $set: {
                 googleId,
@@ -109,9 +111,29 @@ async function _upsertGoogleUser({ email, name, googleId, picture, req }) {
             },
             $inc: { loginCount: 1 },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
+        { upsert: true, new: true, setDefaultsOnInsert: false }
     );
     return user;
+}
+
+// ── One-time index repair flag ─────────────────────────────────────────────
+// Runs once per server lifetime to ensure number_1 is sparse.
+let _numberIndexFixed = false;
+async function _ensureNumberIndexSparse() {
+    if (_numberIndexFixed) return;
+    try {
+        const col     = User.collection;
+        const indexes = await col.indexes();
+        const idx     = indexes.find(i => i.key && i.key.number === 1);
+        if (idx && !idx.sparse) {
+            await col.dropIndex('number_1');
+            await col.createIndex({ number: 1 }, { unique: true, sparse: true });
+            console.log('[DB] ✅ Rebuilt users.number_1 as sparse unique index');
+        }
+        _numberIndexFixed = true;
+    } catch (e) {
+        console.warn('[DB] Index repair warning:', e.message);
+    }
 }
 
 // ── Module export ──────────────────────────────────────────────────────────
@@ -119,6 +141,8 @@ module.exports = function(app) {
 
     // ── Signup / Login via Google ID token ──────────────────────────────
     app.post('/api/signup', authLimiter, async (req, res) => {
+        // Self-heal the number_1 index on first call if it isn't sparse yet
+        await _ensureNumberIndexSparse();
         try {
             const { googleToken } = req.body;
             if (!googleToken) return res.status(400).json({ success: false, message: 'Google token required' });
@@ -268,6 +292,7 @@ module.exports = function(app) {
 
     // ── Google sign-in via access token + userinfo (mobile popup flow) ──────
     app.post('/api/signup/google-userinfo', authLimiter, async (req, res) => {
+        await _ensureNumberIndexSparse();
         try {
             const { accessToken, userInfo } = req.body;
             if (!accessToken || !userInfo?.sub)

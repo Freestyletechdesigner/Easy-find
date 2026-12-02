@@ -195,9 +195,16 @@ function renderProperty(p) {
         `;
     }
 
-    // Images
-    if (typeof renderSlider === 'function') {
-        renderSlider(p.imageNames || []);
+    // Images — hide slider if no images (video-only listing)
+    const heroSlider = document.getElementById('heroSlider');
+    const hasImages  = p.imageNames && p.imageNames.length > 0;
+
+    if (heroSlider) {
+        heroSlider.style.display = hasImages ? '' : 'none';
+    }
+
+    if (hasImages && typeof renderSlider === 'function') {
+        renderSlider(p.imageNames);
     }
 
     // Video
@@ -549,9 +556,14 @@ let currentPropId = null;
 function relatedCard(p) {
     if (!p) return '';
 
-    const imgSrc = p.imageNames && p.imageNames.length
+    const hasImages = p.imageNames && p.imageNames.length > 0;
+    const imgSrc = hasImages
         ? `/agent-loged/upload-property/${encodeURIComponent(p.imageNames[0])}`
         : '/icon/home icon.png';
+    const videoSrc = p.videoName
+        ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
+        : null;
+    const isVideoThumb = !hasImages && !!videoSrc;
 
     const price = p.price ? Number(p.price).toLocaleString('en-NG') : 'Price on Ask';
     const date = p.date 
@@ -559,7 +571,18 @@ function relatedCard(p) {
         : 'Recent';
     const isLand = String(p.type || '').toLowerCase() === 'land';
     const isVerified = (p.stand || '').toLowerCase() === 'verified agent';
-    const isClosed = p.isClosed === true; 
+    const isClosed = p.isClosed === true;
+    const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
+    const mediaHtml = isVideoThumb
+        ? `<video src="${videoSrc}#t=0.1" preload="metadata" muted playsinline
+                style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}"
+                onloadedmetadata="this.currentTime=0.1"></video>
+           <span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+                background:rgba(0,0,0,0.5);border-radius:50%;width:36px;height:36px;
+                display:flex;align-items:center;justify-content:center;pointer-events:none;">
+                <i class="fa-solid fa-play" style="color:#fff;font-size:12px;margin-left:2px;"></i>
+           </span>`
+        : `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" onerror="this.onerror=null; this.src='/icon/home icon.png';" style="${filterStyle}">`;
 
     const cleanTitle = String(p.title || '').replace(/"/g, '&quot;');
     const cleanType = String(p.type || 'Property').replace(/"/g, '&quot;');
@@ -572,8 +595,8 @@ function relatedCard(p) {
              data-price="${p.price || 0}" 
              data-room="${p.beds || 0}, ${p.baths || 0}" style="${isClosed ? 'opacity: 0.95;' : ''}">
             
-            <div class="related-card-img">
-                <img src="${imgSrc}" alt="${cleanType}" loading="lazy" onerror="this.onerror=null; this.src='/icon/home icon.png';" style="${isClosed ? 'filter: grayscale(80%) opacity(0.65);' : ''}">
+            <div class="related-card-img" style="position:relative;overflow:hidden;">
+                ${mediaHtml}
                 <span class="card-type-badge">${cleanType}${p.title ? `, ${p.title}` : ''}</span>
                 ${p.category ? `<span class="related-badge ${p.category}">${p.category === 'shortlet' ? 'Short-let' : p.category === 'rent' ? 'For Rent' : 'For Sale'}</span>` : ''}
                 ${isVerified ? `<span class="card-verified-badge"><i class="fa-solid fa-circle-check"></i></span>` : ''}
