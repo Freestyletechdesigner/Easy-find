@@ -117,7 +117,7 @@
     const videoSrc = p.videoName
         ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
         : null;
-    const isVideoThumb = !hasImages && !!videoSrc;
+    const isVideoThumb = !!videoSrc;
     const price = Number(p.price).toLocaleString();
     const date = new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     const isLand     = (p.type  || '').toLowerCase() === 'land';

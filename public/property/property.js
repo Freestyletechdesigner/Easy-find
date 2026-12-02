@@ -200,7 +200,7 @@ function renderProperty(p) {
     const hasImages  = p.imageNames && p.imageNames.length > 0;
 
     if (heroSlider) {
-        heroSlider.style.display = hasImages ? '' : 'none';
+        heroSlider.style.display != hasImages ? '' : 'none';
     }
 
     if (hasImages && typeof renderSlider === 'function') {
@@ -563,7 +563,7 @@ function relatedCard(p) {
     const videoSrc = p.videoName
         ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}`
         : null;
-    const isVideoThumb = !hasImages && !!videoSrc;
+    const isVideoThumb = !!videoSrc;
 
     const price = p.price ? Number(p.price).toLocaleString('en-NG') : 'Price on Ask';
     const date = p.date 

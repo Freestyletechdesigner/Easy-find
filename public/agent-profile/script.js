@@ -168,7 +168,7 @@ function listingCard(p) {
     const hasImages  = p.imageNames?.length > 0;
     const imgSrc     = hasImages ? `/agent-loged/upload-property/${p.imageNames[0]}` : '/icon/home icon.png';
     const videoSrc   = p.videoName ? `/agent-loged/upload-property/${encodeURIComponent(p.videoName)}` : null;
-    const isVideoThumb = !hasImages && !!videoSrc;
+    const isVideoThumb = !!videoSrc;
     const imgCount   = p.imageNames ? p.imageNames.length : 0;
     const price      = Number(p.price).toLocaleString();
     const date       = new Date(p.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });

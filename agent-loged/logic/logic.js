@@ -1019,7 +1019,7 @@ function propertyCard(p) {
 
         // If no images but has video, show video thumbnail; otherwise show image
         const mediaSrc = !hasImages && videoSrc ? videoSrc : imgSrc;
-        const isVideoThumb = !hasImages && !!videoSrc;
+        const isVideoThumb = !!videoSrc;
         const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
 
         const mediaHtml = isVideoThumb
