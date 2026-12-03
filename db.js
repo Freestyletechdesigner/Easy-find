@@ -22,8 +22,7 @@ const connectDB = async () => {
             });
             console.log('✅ MongoDB Atlas Connected');
             await _fixIndexes();
-            return;
-        } catch (err) {
+            return;        } catch (err) {
             if (process.env.NODE_ENV === 'development') {
                 console.warn('Atlas connection failed:', err.message);
                 console.log('Falling back to local MongoDB (development only)...');

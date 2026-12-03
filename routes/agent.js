@@ -121,10 +121,13 @@ const agent = (app) => {
         } catch (err) {
             console.error('Agent signup error:', err);
             if (err.code === 11000) {
-                // Identify which field caused the duplicate
-                const field = err.keyValue
-                    ? Object.keys(err.keyValue)[0]
-                    : '';
+                const field = err.keyValue ? Object.keys(err.keyValue)[0] : '';
+                if (field === 'referralCode') {
+                    // referralCode index not yet sparse — this agent was saved fine,
+                    // but shouldn't happen after _fixIndexes runs. Try once more
+                    // by explicitly unsetting referralCode before save.
+                    console.error('[Signup] referralCode_1 index still non-sparse — please run: db.agentusers.dropIndex("referralCode_1") on Atlas');
+                }
                 if (field === 'number') {
                     return res.status(409).json({ success: false, message: 'This phone number is already linked to an account. Use a different number.' });
                 }

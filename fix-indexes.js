@@ -1,35 +1,46 @@
+/**
+ * One-time script to fix stale unique indexes on agentusers collection.
+ * Run once: node fix-indexes.js
+ * Then delete this file.
+ */
 require('dotenv').config();
 const mongoose = require('mongoose');
 
-async function fixIndexes() {
-    try {
-        await mongoose.connect('mongodb://127.0.0.1:27017/easyfind');
-        console.log('Connected to local MongoDB');
+async function fix() {
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log('Connected');
 
-        const collection = mongoose.connection.db.collection('agentusers');
+    const db  = mongoose.connection.db;
+    const col = db.collection('agentusers');
 
-        // Drop profilePicture unique index
+    const indexes = await col.indexes();
+    console.log('Current indexes:', indexes.map(i => `${i.name} unique=${i.unique} sparse=${i.sparse}`));
+
+    // Drop and recreate every index that should be sparse but isn't
+    const toFix = [
+        { name: 'referralCode_1', key: { referralCode: 1 }, unique: true,  sparse: true },
+        { name: 'number_1',       key: { number: 1 },       unique: false, sparse: true },
+    ];
+
+    for (const { name, key, unique, sparse } of toFix) {
         try {
-            await collection.dropIndex('profilePicture_1');
-            console.log('✅ Dropped profilePicture_1 index');
+            await col.dropIndex(name);
+            console.log(`Dropped ${name}`);
         } catch (e) {
-            console.log('⚠️  profilePicture_1 index not found (already dropped)');
+            console.log(`${name} not found or already dropped`);
         }
-
-        // Drop number unique index (phone numbers can be reused across Atlas/local)
-        try {
-            await collection.dropIndex('number_1');
-            console.log('Dropped number_1 index');
-        } catch (e) {
-            console.log('number_1 index not found (already dropped)');
-        }
-
-        console.log('Done! Restart your server now.');
-        process.exit(0);
-    } catch (err) {
-        console.error('Error:', err.message);
-        process.exit(1);
+        const opts = { sparse };
+        if (unique) opts.unique = true;
+        await col.createIndex(key, opts);
+        console.log(`Created ${name} unique=${unique} sparse=${sparse}`);
     }
+
+    console.log('Done. All indexes fixed.');
+    await mongoose.disconnect();
+    process.exit(0);
 }
 
-fixIndexes();
+fix().catch(err => {
+    console.error('Error:', err.message);
+    process.exit(1);
+});
