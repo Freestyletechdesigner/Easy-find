@@ -53,27 +53,28 @@ const connectDB = async () => {
 async function _fixIndexes() {
     try {
         const db = mongoose.connection.db;
-
-        // ── agentusers.number_1 ───────────────────────────────────────────
-        // Drop whatever version exists and recreate as non-unique sparse index.
-        // The scraper creates agents with no phone number so uniqueness on number
-        // causes E11000 for real agents signing up.
         const agentColl = db.collection('agentusers');
-        try {
-            await agentColl.dropIndex('number_1');
-            console.log('[DB] Dropped agentusers.number_1');
-        } catch (_) { /* index may not exist — that's fine */ }
-        await agentColl.createIndex({ number: 1 }, { sparse: true });
-        console.log('[DB] ✅ agentusers.number_1 → non-unique sparse index');
 
-        // ── users.number_1 ───────────────────────────────────────────────
-        const userColl = db.collection('users');
+        // Indexes that must be sparse — drop and recreate unconditionally
+        const sparseIndexes = [
+            { name: 'number_1',       key: { number: 1 },       opts: { sparse: true } },
+            { name: 'referralCode_1', key: { referralCode: 1 }, opts: { unique: true, sparse: true } },
+        ];
+
+        for (const { name, key, opts } of sparseIndexes) {
+            try { await agentColl.dropIndex(name); } catch (_) {}
+            await agentColl.createIndex(key, opts);
+            console.log(`[DB] ✅ agentusers.${name} rebuilt`);
+        }
+
+        // Fix users.number_1
+        const userColl   = db.collection('users');
         const userIndexes = await userColl.indexes();
         const userNumIdx  = userIndexes.find(i => i.key && i.key.number === 1);
         if (userNumIdx && !userNumIdx.sparse) {
             await userColl.dropIndex('number_1');
             await userColl.createIndex({ number: 1 }, { unique: true, sparse: true });
-            console.log('[DB] ✅ users.number_1 → unique sparse index');
+            console.log('[DB] ✅ users.number_1 rebuilt');
         }
     } catch (e) {
         console.warn('[DB] Index migration warning:', e.message);
