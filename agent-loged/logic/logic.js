@@ -243,19 +243,113 @@ document.addEventListener('DOMContentLoaded', () => {
             // Handle images
             if (imageFiles.length) handleFiles(imageFiles, false);
 
-            // Handle video — only the first one
+            // Handle video — compress before storing
             if (videoFiles.length) {
                 const file = videoFiles[0];
-                if (file.size > 200 * 1024 * 1024) {
-                    alertBox.error('File Too Large', 'Video must be under 200 MB');
+                if (file.size > 450 * 1024 * 1024) {
+                    alertBox.error('File Too Large', 'Video must be under 450 MB');
                     return;
                 }
-                selectedVideo = file;
-                renderVideoPreview(file);
+                // Show compression status in preview area
+                const container = document.getElementById('videoPreviewContainer');
+                if (container) container.innerHTML = `<div style="padding:14px;color:#0d7068;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
+
+                compressVideoForUpload(file).then(compressed => {
+                    selectedVideo = compressed;
+                    const sizeMB = (compressed.size / 1024 / 1024).toFixed(1);
+                    console.log(`[Video] Compressed to ${sizeMB} MB`);
+                    renderVideoPreview(compressed);
+                }).catch(() => {
+                    // Compression failed — use original
+                    selectedVideo = file;
+                    renderVideoPreview(file);
+                });
             }
 
             // Reset input so the same file can be re-selected
             e.target.value = '';
+        });
+    }
+
+    /**
+     * Client-side video compression using MediaRecorder.
+     * Plays the video into a hidden canvas at reduced resolution,
+     * captures frames via MediaRecorder at a lower bitrate, and
+     * returns a compressed Blob/File.
+     * Falls back to the original file if the browser doesn't support it.
+     */
+    function compressVideoForUpload(file, targetBitrateMbps = 1.5) {
+        return new Promise((resolve, reject) => {
+            // Check browser support
+            if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+                return resolve(file); // fallback: original
+            }
+
+            const video = document.createElement('video');
+            video.muted  = true;
+            video.playsInline = true;
+            video.src    = URL.createObjectURL(file);
+
+            video.onloadedmetadata = () => {
+                // Target max 720p
+                const maxW = 1280, maxH = 720;
+                const scale = Math.min(1, maxW / video.videoWidth, maxH / video.videoHeight);
+                const w = Math.round(video.videoWidth  * scale);
+                const h = Math.round(video.videoHeight * scale);
+
+                const canvas  = document.createElement('canvas');
+                canvas.width  = w;
+                canvas.height = h;
+                const ctx     = canvas.getContext('2d');
+
+                // Determine best supported codec
+                const mimeTypes = [
+                    'video/webm;codecs=vp9',
+                    'video/webm;codecs=vp8',
+                    'video/webm',
+                    'video/mp4',
+                ];
+                const mimeType = mimeTypes.find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+
+                const stream   = canvas.captureStream(30);
+                const recorder = new MediaRecorder(stream, {
+                    mimeType,
+                    videoBitsPerSecond: targetBitrateMbps * 1_000_000,
+                });
+
+                const chunks = [];
+                recorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+                recorder.onstop = () => {
+                    URL.revokeObjectURL(video.src);
+                    const blob = new Blob(chunks, { type: mimeType });
+                    // Only use compressed if actually smaller
+                    const result = blob.size < file.size ? blob : file;
+                    const ext    = mimeType.includes('mp4') ? '.mp4' : '.webm';
+                    resolve(new File([result], file.name.replace(/\.[^.]+$/, ext), { type: mimeType }));
+                };
+                recorder.onerror = () => resolve(file); // fallback
+
+                // Draw video frames onto canvas
+                const drawFrame = () => {
+                    if (video.paused || video.ended) {
+                        recorder.stop();
+                        return;
+                    }
+                    ctx.drawImage(video, 0, 0, w, h);
+                    requestAnimationFrame(drawFrame);
+                };
+
+                recorder.start(100); // collect in 100ms chunks
+                video.play().then(() => {
+                    drawFrame();
+                    // Safety timeout: stop at video duration + 2s
+                    setTimeout(() => {
+                        if (recorder.state === 'recording') recorder.stop();
+                    }, (video.duration + 2) * 1000);
+                }).catch(() => { recorder.stop(); resolve(file); });
+            };
+
+            video.onerror = () => resolve(file); // fallback
         });
     }
 
@@ -393,12 +487,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (imageFiles.length) handleFiles(imageFiles, false);
                 if (videoFiles.length) {
                     const file = videoFiles[0];
-                    if (file.size > 200 * 1024 * 1024) {
-                        alertBox.error('File Too Large', 'Video must be under 200 MB');
+                    if (file.size > 450 * 1024 * 1024) {
+                        alertBox.error('File Too Large', 'Video must be under 450 MB');
                         return;
                     }
-                    selectedVideo = file;
-                    renderVideoPreview(file);
+                    const container = document.getElementById('videoPreviewContainer');
+                    if (container) container.innerHTML = `<div style="padding:14px;color:#0d7068;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
+                    compressVideoForUpload(file).then(compressed => {
+                        selectedVideo = compressed;
+                        renderVideoPreview(compressed);
+                    }).catch(() => {
+                        selectedVideo = file;
+                        renderVideoPreview(file);
+                    });
                 }
             } else {
                 handleFiles(files, true);

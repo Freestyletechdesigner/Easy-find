@@ -361,9 +361,26 @@ function skel() {
 
 // ── Card HTML ──────────────────────────────────────────────
 function cardHTML(p) {
-    var img = (p.imageNames && p.imageNames.length)
-        ? '/agent-loged/upload-property/' + p.imageNames[0]
-        : '/image/IMG_7296.JPG';
+    function resolveImg(name) {
+        if (!name) return null;
+        if (name.startsWith('/') || name.startsWith('http')) return name;
+        return '/agent-loged/upload-property/' + encodeURIComponent(name);
+    }
+    var hasImages = p.imageNames && p.imageNames.length > 0;
+    var imgSrc   = hasImages ? resolveImg(p.imageNames[0]) : null;
+    var videoSrc = p.videoName ? '/agent-loged/upload-property/' + encodeURIComponent(p.videoName) : null;
+    var isClosed = p.isClosed === true;
+    var fs = isClosed ? 'filter:grayscale(80%) opacity(0.65);' : '';
+    var mediaHtml;
+    if (videoSrc) {
+        mediaHtml = '<video src="' + videoSrc + '#t=0.1" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover;display:block;' + fs + '" onloadedmetadata="this.currentTime=0.1"></video>' +
+            '<span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.5);border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center;pointer-events:none;">' +
+            '<i class="fa-solid fa-play" style="color:#fff;font-size:14px;margin-left:3px;"></i></span>';
+    } else if (imgSrc) {
+        mediaHtml = '<img src="' + imgSrc + '" alt="' + (p.title||'Property') + '" loading="lazy" style="' + fs + '">';
+    } else {
+        mediaHtml = '<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;justify-content:center;' + fs + '"><i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i></div>';
+    }
     var price  = fmt(p.price);
     var date   = new Date(p.date).toLocaleDateString('en-GB', {day:'numeric',month:'short',year:'numeric'});
     var isLand = (p.type||'').toLowerCase() === 'land';
@@ -375,8 +392,8 @@ function cardHTML(p) {
         : '<span class="p-stat"><i class="fas fa-bed"></i>' + (p.beds||0) + ' Beds</span>' +
           '<span class="p-stat"><i class="fas fa-bath"></i>' + (p.baths||0) + ' Baths</span>';
     return '<article class="p-card">' +
-        '<div class="p-card-media">' +
-        '<img src="' + img + '" alt="' + (p.title||'Property') + '" loading="lazy">' +
+        '<div class="p-card-media" style="position:relative;overflow:hidden;">' +
+        mediaHtml +
         '<span class="p-badge">' + (p.type||'Property') + (p.title ? ', '+p.title : '') + '</span>' +
         (cat ? '<span class="p-cat ' + cat + '">' + catLbl + '</span>' : '') +
         (isVer ? '<span class="p-verified"><i class="fa-solid fa-circle-check"></i></span>' : '') +
@@ -649,7 +666,9 @@ document.getElementById('filterPrice').addEventListener('input', function(){
     } catch(_){}
 })();
 function toast(p) {
-    var img = (p.imageNames&&p.imageNames.length) ? '/agent-loged/upload-property/'+p.imageNames[0] : '/image/IMG_7296.JPG';
+    var img = (p.imageNames && p.imageNames.length)
+        ? (p.imageNames[0].startsWith('/') || p.imageNames[0].startsWith('http') ? p.imageNames[0] : '/agent-loged/upload-property/' + encodeURIComponent(p.imageNames[0]))
+        : '/icon/home icon.png';
     var t = document.createElement('div');
     t.style.cssText = 'pointer-events:auto;background:rgba(13,112,104,.96);color:#fff;border-radius:16px;padding:14px 16px;box-shadow:0 15px 40px rgba(0,0,0,.25);display:flex;gap:14px;align-items:center;cursor:pointer;transition:all .5s;transform:translateX(120%);opacity:0;max-width:340px;';
     t.innerHTML = '<img src="'+img+'" style="width:60px;height:60px;border-radius:10px;object-fit:cover;flex-shrink:0" alt="">' +

@@ -578,21 +578,14 @@ function relatedCard(p) {
     const isVerified = (p.stand || '').toLowerCase() === 'verified agent';
     const isClosed = p.isClosed === true;
     const filterStyle = isClosed ? 'filter: grayscale(80%) opacity(0.65);' : '';
-    const mediaHtml = isVideoThumb
-        ? `<video src="${videoSrc}#t=0.1" preload="metadata" muted playsinline
-                style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}"
-                onloadedmetadata="this.currentTime=0.1"></video>
-           <span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-                background:rgba(0,0,0,0.5);border-radius:50%;width:36px;height:36px;
-                display:flex;align-items:center;justify-content:center;pointer-events:none;">
-                <i class="fa-solid fa-play" style="color:#fff;font-size:12px;margin-left:2px;"></i>
-           </span>`
-        : imgSrc
-            ? `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" onerror="this.onerror=null; this.src='/icon/home icon.png';" style="${filterStyle}">`
-            : `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;
-                    justify-content:center;${filterStyle}">
-                    <i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i>
-               </div>`;
+    let mediaHtml;
+    if (isVideoThumb) {
+        mediaHtml = `<video src="${videoSrc}#t=0.1" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover;display:block;${filterStyle}" onloadedmetadata="this.currentTime=0.1"></video><span style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.5);border-radius:50%;width:36px;height:36px;display:flex;align-items:center;justify-content:center;pointer-events:none;"><i class="fa-solid fa-play" style="color:#fff;font-size:12px;margin-left:2px;"></i></span>`;
+    } else if (imgSrc) {
+        mediaHtml = `<img src="${imgSrc}" alt="${p.type || 'Property'}" loading="lazy" onerror="this.onerror=null;this.src='/icon/home icon.png';" style="${filterStyle}">`;
+    } else {
+        mediaHtml = `<div style="width:100%;height:100%;background:#e8f5f4;display:flex;align-items:center;justify-content:center;${filterStyle}"><i class="fa-solid fa-house" style="font-size:2rem;color:#0d7068;opacity:0.4;"></i></div>`;
+    }
 
     const cleanTitle = String(p.title || '').replace(/"/g, '&quot;');
     const cleanType = String(p.type || 'Property').replace(/"/g, '&quot;');

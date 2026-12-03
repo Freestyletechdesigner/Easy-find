@@ -32,7 +32,7 @@ const userSchema = new mongoose.Schema({
     },
     number: {
         type: String,
-        unique: true,
+        index: true,
         sparse: true,   // allows multiple null values (Google users skip phone)
         trim: true
     },

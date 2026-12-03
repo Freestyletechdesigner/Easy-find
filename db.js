@@ -52,14 +52,26 @@ const connectDB = async () => {
 // E11000 on null values (e.g. users.number_1 created before sparse:true was set)
 async function _fixIndexes() {
     try {
-        const db       = mongoose.connection.db;
+        const db = mongoose.connection.db;
+
+        // Fix users.number_1 — must be sparse so multiple null values are allowed
         const userColl = db.collection('users');
-        const indexes  = await userColl.indexes();
-        const numIdx   = indexes.find(i => i.key && i.key.number === 1);
-        if (numIdx && !numIdx.sparse) {
+        const userIndexes = await userColl.indexes();
+        const userNumIdx  = userIndexes.find(i => i.key && i.key.number === 1);
+        if (userNumIdx && !userNumIdx.sparse) {
             await userColl.dropIndex('number_1');
             await userColl.createIndex({ number: 1 }, { unique: true, sparse: true });
             console.log('✅ Rebuilt users.number_1 as sparse unique index');
+        }
+
+        // Fix agentusers.number_1 — same issue, scraper-created agents have null numbers
+        const agentColl   = db.collection('agentusers');
+        const agentIndexes = await agentColl.indexes();
+        const agentNumIdx  = agentIndexes.find(i => i.key && i.key.number === 1);
+        if (agentNumIdx && !agentNumIdx.sparse) {
+            await agentColl.dropIndex('number_1');
+            await agentColl.createIndex({ number: 1 }, { unique: true, sparse: true });
+            console.log('✅ Rebuilt agentusers.number_1 as sparse unique index');
         }
     } catch (e) {
         console.warn('Index migration warning:', e.message);

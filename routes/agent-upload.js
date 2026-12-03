@@ -9,6 +9,60 @@ const AgentUser = require('../model/AgentUser.js');
 const { sendPropertyListingNotification } = require('../utils/property-notification.js');
 const { sendPushToAgents, sendPushToAllAgents } = require('../utils/push.js');
 
+// ── ffmpeg video compression ───────────────────────────────────────────────
+let ffmpeg = null;
+try {
+    ffmpeg = require('fluent-ffmpeg');
+    const ffmpegPath = require('@ffmpeg-installer/ffmpeg').path;
+    ffmpeg.setFfmpegPath(ffmpegPath);
+    console.log('[Upload] ffmpeg ready ✓');
+} catch (e) {
+    console.warn('[Upload] ffmpeg not available — video will be saved without compression:', e.message);
+}
+
+/**
+ * Compress a video file using ffmpeg.
+ * Target: 720p max, CRF 28 (good quality/size balance), AAC audio 96k.
+ * Falls back to plain rename if ffmpeg is unavailable.
+ */
+function compressVideo(inputPath, outputPath) {
+    return new Promise((resolve, reject) => {
+        if (!ffmpeg) {
+            // No ffmpeg — just rename
+            fs.renameSync(inputPath, outputPath);
+            return resolve();
+        }
+        ffmpeg(inputPath)
+            .videoCodec('libx264')
+            .audioCodec('aac')
+            .audioBitrate('96k')
+            .videoFilters('scale=\'min(1280,iw)\':min(720,ih):force_original_aspect_ratio=decrease')
+            .outputOptions([
+                '-crf 28',           // Quality level: 18=high, 28=good balance, 35=small
+                '-preset fast',      // Encoding speed: ultrafast/fast/medium/slow
+                '-movflags +faststart', // Stream-friendly MP4
+                '-pix_fmt yuv420p',  // Maximum browser compatibility
+            ])
+            .output(outputPath)
+            .on('end', () => {
+                // Delete the original temp file after successful compression
+                try { fs.unlinkSync(inputPath); } catch (_) {}
+                resolve();
+            })
+            .on('error', (err) => {
+                console.error('[Upload] ffmpeg compression error:', err.message);
+                // Fall back to rename so upload still succeeds
+                try {
+                    fs.renameSync(inputPath, outputPath);
+                    resolve();
+                } catch (renameErr) {
+                    reject(renameErr);
+                }
+            })
+            .run();
+    });
+}
+
 const ROOT = path.join(__dirname, '..');
 const UPLOAD_DIR = path.join(ROOT, 'agent-loged', 'upload-property');
 
@@ -110,7 +164,7 @@ const upload = multer({
         cb(null, true);
     },
     limits: {
-        fileSize: 200 * 1024 * 1024, // 200MB to accommodate videos
+        fileSize: 300 * 1024 * 1024, // 300MB to accommodate videos
         files: 60
     }
 });
@@ -341,13 +395,13 @@ async function processAndSaveImages(files, agentId, agentName = '') {
             const imageNames = imageFiles.length ? await processAndSaveImages(imageFiles, agentId, agentName) : [];
 
             // Save video — rename to a clean filename, keep original extension
+            // Save and compress video — always output as .mp4
             let videoName = null;
             if (videoFiles.length > 0) {
                 const videoFile = videoFiles[0];
-                const ext = path.extname(videoFile.originalname).toLowerCase() || '.mp4';
-                const newVideoName = `${agentId}_${Date.now()}_video${ext}`;
+                const newVideoName = `${agentId}_${Date.now()}_video.mp4`;
                 const newVideoPath = path.join(UPLOAD_DIR, newVideoName);
-                fs.renameSync(videoFile.path, newVideoPath);
+                await compressVideo(videoFile.path, newVideoPath);
                 videoName = newVideoName;
             }
 

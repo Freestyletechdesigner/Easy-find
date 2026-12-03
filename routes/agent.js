@@ -67,9 +67,16 @@ const agent = (app) => {
         const { firstName, lastName, email, phone, password, bio } = req.body;
 
         try {
-            const existing = await AgentUser.findOne({ email });
-            if (existing) {
-                return res.status(409).json({ success: false, message: 'Email already registered' });
+            // Check email first
+            const existingEmail = await AgentUser.findOne({ email: email.toLowerCase() });
+            if (existingEmail) {
+                return res.status(409).json({ success: false, message: 'This email address is already registered. Please log in instead.' });
+            }
+
+            // Check phone number
+            const existingPhone = await AgentUser.findOne({ number: phone });
+            if (existingPhone) {
+                return res.status(409).json({ success: false, message: 'This phone number is already linked to an account. Use a different number or log in.' });
             }
 
             // ── Referral code tracking ─────────────────────────────────
@@ -114,7 +121,17 @@ const agent = (app) => {
         } catch (err) {
             console.error('Agent signup error:', err);
             if (err.code === 11000) {
-                return res.status(409).json({ success: false, message: 'Email or phone already registered' });
+                // Identify which field caused the duplicate
+                const field = err.keyValue
+                    ? Object.keys(err.keyValue)[0]
+                    : '';
+                if (field === 'number') {
+                    return res.status(409).json({ success: false, message: 'This phone number is already linked to an account. Use a different number.' });
+                }
+                if (field === 'email') {
+                    return res.status(409).json({ success: false, message: 'This email address is already registered. Please log in instead.' });
+                }
+                return res.status(409).json({ success: false, message: 'An account with these details already exists.' });
             }
             res.status(500).json({ success: false, message: 'Server error' });
         }
