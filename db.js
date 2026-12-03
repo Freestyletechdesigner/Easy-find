@@ -54,27 +54,29 @@ async function _fixIndexes() {
     try {
         const db = mongoose.connection.db;
 
-        // Fix users.number_1 — must be sparse so multiple null values are allowed
+        // ── agentusers.number_1 ───────────────────────────────────────────
+        // Drop whatever version exists and recreate as non-unique sparse index.
+        // The scraper creates agents with no phone number so uniqueness on number
+        // causes E11000 for real agents signing up.
+        const agentColl = db.collection('agentusers');
+        try {
+            await agentColl.dropIndex('number_1');
+            console.log('[DB] Dropped agentusers.number_1');
+        } catch (_) { /* index may not exist — that's fine */ }
+        await agentColl.createIndex({ number: 1 }, { sparse: true });
+        console.log('[DB] ✅ agentusers.number_1 → non-unique sparse index');
+
+        // ── users.number_1 ───────────────────────────────────────────────
         const userColl = db.collection('users');
         const userIndexes = await userColl.indexes();
         const userNumIdx  = userIndexes.find(i => i.key && i.key.number === 1);
         if (userNumIdx && !userNumIdx.sparse) {
             await userColl.dropIndex('number_1');
             await userColl.createIndex({ number: 1 }, { unique: true, sparse: true });
-            console.log('✅ Rebuilt users.number_1 as sparse unique index');
-        }
-
-        // Fix agentusers.number_1 — same issue, scraper-created agents have null numbers
-        const agentColl   = db.collection('agentusers');
-        const agentIndexes = await agentColl.indexes();
-        const agentNumIdx  = agentIndexes.find(i => i.key && i.key.number === 1);
-        if (agentNumIdx && !agentNumIdx.sparse) {
-            await agentColl.dropIndex('number_1');
-            await agentColl.createIndex({ number: 1 }, { unique: true, sparse: true });
-            console.log('✅ Rebuilt agentusers.number_1 as sparse unique index');
+            console.log('[DB] ✅ users.number_1 → unique sparse index');
         }
     } catch (e) {
-        console.warn('Index migration warning:', e.message);
+        console.warn('[DB] Index migration warning:', e.message);
     }
 }
 

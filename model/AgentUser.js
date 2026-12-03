@@ -25,7 +25,6 @@ const agentSchema = new mongoose.Schema({
     number: {
         type: String,
         required: true,
-        index: true,
         sparse: true,
         trim: true
     },
