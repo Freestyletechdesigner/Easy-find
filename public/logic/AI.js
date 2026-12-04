@@ -1515,12 +1515,25 @@ function _formatBotReply(text) {
 }
 
 function _escapeAndLink(text) {
-    // ── Step 0: Extract Nigerian phone numbers BEFORE escaping ────────────
-    // Replace them with placeholder tokens so they survive HTML escaping,
-    // then render as WhatsApp buttons at the end.
-    const _waButtons = [];
-    const _PHONE_RE  = /(?<!\d)(\+?234|0)([7-9]\d{9})(?!\d)/g;
-    const textWithTokens = text.replace(_PHONE_RE, (match) => {
+    // ── Step 0: Extract links AND phone numbers BEFORE escaping ──────────
+    // Both need to survive HTML escaping intact.
+
+    const _waButtons  = [];
+    const _linkTokens = [];
+
+    // Extract markdown links [text](url) first — URLs may contain & which escaping breaks
+    const textNoLinks = text.replace(
+        /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g,
+        (match, linkText, url) => {
+            const idx = _linkTokens.length;
+            _linkTokens.push({ linkText, url });
+            return `__LINK_TOKEN_${idx}__`;
+        }
+    );
+
+    // Extract Nigerian phone numbers
+    const _PHONE_RE = /(?<!\d)(\+?234|0)([7-9]\d{9})(?!\d)/g;
+    const textWithTokens = textNoLinks.replace(_PHONE_RE, (match) => {
         const digits = match.replace(/\D/g, '');
         const intl   = digits.startsWith('234') ? digits : '234' + digits.slice(1);
         const prefix = intl.slice(3, 5);
@@ -1530,7 +1543,7 @@ function _escapeAndLink(text) {
         return `__WA_BTN_${idx}__`;
     });
 
-    // First escape HTML
+    // Now escape HTML — tokens survive because they contain no HTML chars
     const escaped = textWithTokens
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -1542,24 +1555,20 @@ function _escapeAndLink(text) {
     // Convert markdown bullets * item or - item
     formatted = formatted.replace(/^[\*\-] (.+)$/gm, '• $1');
 
-    // Convert markdown links [text](url) to buttons
-    // If the link text is "view link" (or similar), always show "View Link" — never expose domain
-    // If the link text is "whatsapp", render a WhatsApp contact button
-    formatted = formatted.replace(
-        /\[([^\]]+)\]\(([\w\d\+\:\/\.\-\?\=\&\%]+)\)/g,
-        (match, linkText, url) => {
-            const isViewLink  = /^view\s*link$/i.test(linkText.trim());
-            const isWhatsApp  = /^whatsapp$/i.test(linkText.trim());
-
-            if (isWhatsApp) {
-                // url is the normalised international number e.g. 2347064234755
-                const waUrl = `https://wa.me/${url}`;
-                return `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="fred-wa-btn"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a>`;
-            }
+    // Restore link tokens as proper buttons
+    _linkTokens.forEach(({ linkText, url }, idx) => {
+        const isViewLink = /^view\s*link$/i.test(linkText.trim());
+        const isWhatsApp = /^whatsapp$/i.test(linkText.trim());
+        let btn;
+        if (isWhatsApp) {
+            const num = url.replace(/\D/g, '');
+            btn = `<a href="https://wa.me/${num}" target="_blank" rel="noopener noreferrer" class="fred-wa-btn"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a>`;
+        } else {
             const label = isViewLink ? 'View Link' : linkText;
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="fred-link-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${label}</a>`;
+            btn = `<a href="${url}" target="_blank" rel="noopener noreferrer" class="fred-link-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${label}</a>`;
         }
-    );
+        formatted = formatted.replace(`__LINK_TOKEN_${idx}__`, btn);
+    });
 
     // Convert bare https:// URLs to buttons showing "View Link" — never expose domain
     formatted = formatted.replace(
