@@ -134,7 +134,6 @@ const agent = (app) => {
                 if (field === 'email') {
                     return res.status(409).json({ success: false, message: 'This email address is already registered. Please log in instead.' });
                 }
-                return res.status(409).json({ success: false, message: 'An account with these details already exists.' });
             }
             res.status(500).json({ success: false, message: 'Server error' });
         }
