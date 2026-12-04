@@ -101,7 +101,9 @@ const agent = (app) => {
                 bio: bio || '',
                 registrationDate: new Date(),
                 ipAddress: req.ip || req.socket?.remoteAddress,
-                referredBy   // null if no valid code
+                referredBy: referredBy || undefined,
+                // referralCode intentionally omitted — sparse index skips missing fields
+                // it is only set when a partner badge is granted
             });
 
             await newAgent.save();
@@ -134,6 +136,7 @@ const agent = (app) => {
                 if (field === 'email') {
                     return res.status(409).json({ success: false, message: 'This email address is already registered. Please log in instead.' });
                 }
+                return res.status(409).json({ success: false, message: 'An account with these details already exists.' });
             }
             res.status(500).json({ success: false, message: 'Server error' });
         }

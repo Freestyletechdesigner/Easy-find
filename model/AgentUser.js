@@ -119,7 +119,7 @@ const agentSchema = new mongoose.Schema({
         type: String,
         unique: true,
         sparse: true,
-        default: null
+        default: undefined   // must be undefined not null — sparse index skips undefined/missing fields
     },
 
     // Agent who referred this agent (partner's _id string)
