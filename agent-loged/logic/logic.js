@@ -246,8 +246,8 @@ document.addEventListener('DOMContentLoaded', () => {
             // Handle video — compress before storing
             if (videoFiles.length) {
                 const file = videoFiles[0];
-                if (file.size > 450 * 1024 * 1024) {
-                    alertBox.error('File Too Large', 'Video must be under 450 MB');
+                if (file.size > 400 * 1024 * 1024) {
+                    alertBox.error('File Too Large', 'Video must be under 400 MB');
                     return;
                 }
                 // Show compression status in preview area
@@ -487,8 +487,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (imageFiles.length) handleFiles(imageFiles, false);
                 if (videoFiles.length) {
                     const file = videoFiles[0];
-                    if (file.size > 450 * 1024 * 1024) {
-                        alertBox.error('File Too Large', 'Video must be under 450 MB');
+                    if (file.size > 400 * 1024 * 1024) {
+                        alertBox.error('File Too Large', 'Video must be under 400 MB');
                         return;
                     }
                     const container = document.getElementById('videoPreviewContainer');

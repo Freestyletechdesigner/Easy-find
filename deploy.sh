@@ -192,7 +192,7 @@ server {
     server_name easyfind.com.ng www.easyfind.com.ng;
 
     # Increase body size for file uploads (images + video)
-    client_max_body_size 200M;
+    client_max_body_size 400M;
 
     # Proxy everything to Node.js
     location / {

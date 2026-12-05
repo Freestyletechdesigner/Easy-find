@@ -164,7 +164,7 @@ const upload = multer({
         cb(null, true);
     },
     limits: {
-        fileSize: 300 * 1024 * 1024, // 300MB to accommodate videos
+        fileSize: 400 * 1024 * 1024, // 400MB to accommodate videos
         files: 60
     }
 });
