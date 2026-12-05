@@ -231,7 +231,8 @@ document.addEventListener('DOMContentLoaded', () => {
     videoInput.accept  = 'video/mp4,video/quicktime,video/webm,video/x-msvideo';
     videoInput.style.display = 'none';
     document.body.appendChild(videoInput);
-    let selectedVideo  = null;
+    let selectedVideo      = null;
+    let _videoCompressing  = false;  // true while browser-side compression is running
 
     if (imageInput) {
         imageInput.addEventListener('click', (e) => e.stopPropagation());
@@ -254,14 +255,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 const container = document.getElementById('videoPreviewContainer');
                 if (container) container.innerHTML = `<div style="padding:14px;color:#0d7068;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
 
+                _videoCompressing = true;
                 compressVideoForUpload(file).then(compressed => {
                     selectedVideo = compressed;
+                    _videoCompressing = false;
                     const sizeMB = (compressed.size / 1024 / 1024).toFixed(1);
                     console.log(`[Video] Compressed to ${sizeMB} MB`);
                     renderVideoPreview(compressed);
                 }).catch(() => {
                     // Compression failed — use original
                     selectedVideo = file;
+                    _videoCompressing = false;
                     renderVideoPreview(file);
                 });
             }
@@ -597,6 +601,12 @@ window.submitProperty = async function () {
     // Stop execution early if already currently in a loading state
     if (submitBtn.disabled) return;
 
+    // If video is still compressing, wait — don't submit yet
+    if (_videoCompressing) {
+        alertBox.warning('Please Wait', 'Video is still compressing. Please wait a moment and try again.');
+        return;
+    }
+
     const spinner = submitBtn.querySelector('.spinner');
     const btnText = submitBtn.querySelector('.btn-text');
 
@@ -733,7 +743,11 @@ window.submitProperty = async function () {
 
     // Append video if selected
     formData.delete('video');
-    if (selectedVideo) formData.append('video', selectedVideo, selectedVideo.name);
+    if (selectedVideo) {
+        // Ensure we always have a valid filename — Blob may not have .name
+        const videoFilename = selectedVideo.name || `video_${Date.now()}.mp4`;
+        formData.append('video', selectedVideo, videoFilename);
+    }
 
     try {
         const response = await fetch('/api/agent/post', { 
@@ -773,7 +787,13 @@ window.submitProperty = async function () {
         }
     } catch (error) {
         console.error('Submit API connection error:', error);
-        alertBox.error('Error', 'Error posting property. Please check your network connection.');
+        // Show the actual error message to help diagnose
+        const msg = error?.message || String(error);
+        if (msg.toLowerCase().includes('fetch') || msg.toLowerCase().includes('network') || msg.toLowerCase().includes('failed')) {
+            alertBox.error('Upload Failed', 'Could not reach the server. Check your internet connection and try again.');
+        } else {
+            alertBox.error('Error', msg || 'Error posting property. Please try again.');
+        }
     } finally {
         // 5. Ultimate Cleanup Lifecycle Reset
         submitBtn.disabled    = false;

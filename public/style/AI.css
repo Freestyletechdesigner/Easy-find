@@ -844,6 +844,84 @@ body {
 .fred-wa-btn:active { transform: scale(.97); }
 .fred-wa-btn i { font-size: 13px; }
 
+/* ── Fred Contact Agent popup ───────────────────────────────────────────── */
+.fred-contact-wrap {
+  display: inline-block;
+  position: relative;
+  margin: 2px 2px;
+  vertical-align: middle;
+}
+
+.fred-contact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #0d7068;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .2s, transform .15s;
+  box-shadow: 0 2px 8px rgba(13,112,104,0.3);
+  font-family: inherit;
+}
+.fred-contact-btn:hover  { background: #0a5c55; transform: translateY(-1px); }
+.fred-contact-btn:active { transform: scale(.97); }
+.fred-contact-btn i { font-size: 12px; }
+
+.fred-contact-popup {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.18);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+  z-index: 999;
+  animation: contactPopIn .18s ease-out;
+}
+
+@keyframes contactPopIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(6px) scale(.96); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0)   scale(1);   }
+}
+
+.fred-contact-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background .15s;
+  white-space: nowrap;
+}
+
+.fred-call-btn {
+  background: #f0fdf4;
+  color: #065f46;
+}
+.fred-call-btn:hover { background: #dcfce7; }
+.fred-call-btn i { color: #16a34a; font-size: 14px; }
+
+.fred-wa-option {
+  background: #f0fdf4;
+  color: #065f46;
+}
+.fred-wa-option:hover { background: #dcfce7; }
+.fred-wa-option i { color: #25D366; font-size: 15px; }
+
 /* ── Fred error message + retry button ──────────────────────────────────── */
 .fred-error-msg {
   display: flex;

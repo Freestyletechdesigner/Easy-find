@@ -1485,6 +1485,13 @@ function handleKeyPress(e) {
     }
 }
 
+// Close any open contact popups when clicking outside them
+document.addEventListener('click', () => {
+    document.querySelectorAll('.fred-contact-popup').forEach(p => {
+        p.style.display = 'none';
+    });
+});
+
 function retryMessage(btn, prompt) {
     // Remove the error row
     btn.closest('.chat-row')?.remove();
@@ -1522,11 +1529,22 @@ function _escapeAndLink(text) {
     const _linkTokens = [];
 
     // Extract markdown links [text](url) first — URLs may contain & which escaping breaks
+    // Also capture surrounding context for WhatsApp message pre-fill
     const textNoLinks = text.replace(
         /\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g,
-        (match, linkText, url) => {
+        (match, linkText, url, offset) => {
             const idx = _linkTokens.length;
-            _linkTokens.push({ linkText, url });
+            // For whatsapp tokens, extract the nearest property title/location from the text before this token
+            let context = '';
+            if (/^whatsapp$/i.test(linkText.trim())) {
+                // Look back up to 300 chars for "Option N: <title> in <location>"
+                const before = text.slice(Math.max(0, offset - 300), offset);
+                const optMatch = before.match(/Option\s+\d+[:\-]\s*([^\n\.\[]{5,80})/i);
+                if (optMatch) {
+                    context = optMatch[1].trim().replace(/[*_]/g, '').slice(0, 80);
+                }
+            }
+            _linkTokens.push({ linkText, url, context });
             return `__LINK_TOKEN_${idx}__`;
         }
     );
@@ -1556,13 +1574,31 @@ function _escapeAndLink(text) {
     formatted = formatted.replace(/^[\*\-] (.+)$/gm, '• $1');
 
     // Restore link tokens as proper buttons
-    _linkTokens.forEach(({ linkText, url }, idx) => {
+    _linkTokens.forEach(({ linkText, url, context }, idx) => {
         const isViewLink = /^view\s*link$/i.test(linkText.trim());
         const isWhatsApp = /^whatsapp$/i.test(linkText.trim());
         let btn;
         if (isWhatsApp) {
-            const num = url.replace(/\D/g, '');
-            btn = `<a href="https://wa.me/${num}" target="_blank" rel="noopener noreferrer" class="fred-wa-btn"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a>`;
+            const num     = url.replace(/\D/g, '');
+            const waMsg   = encodeURIComponent(
+                `Hi, I saw your property listing${context ? ' (' + context + ')' : ''} on EasyFind and I'm interested. Please can you give me more details?`
+            );
+            const waUrl   = `https://wa.me/${num}?text=${waMsg}`;
+            const callUrl = `tel:+${num}`;
+            const popupId = `contact-popup-${Math.random().toString(36).slice(2, 8)}`;
+            btn = `<span class="fred-contact-wrap">
+                <button class="fred-contact-btn" onclick="(function(e){e.stopPropagation();var p=document.getElementById('${popupId}');p.style.display=p.style.display==='flex'?'none':'flex';})(event)">
+                    <i class="fa-solid fa-address-book"></i> Contact Agent
+                </button>
+                <div class="fred-contact-popup" id="${popupId}" style="display:none;">
+                    <a href="${callUrl}" class="fred-contact-option fred-call-btn">
+                        <i class="fa-solid fa-phone"></i> Direct Call
+                    </a>
+                    <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="fred-contact-option fred-wa-option">
+                        <i class="fa-brands fa-whatsapp"></i> Message on WhatsApp
+                    </a>
+                </div>
+            </span>`;
         } else {
             const label = isViewLink ? 'View Link' : linkText;
             btn = `<a href="${url}" target="_blank" rel="noopener noreferrer" class="fred-link-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${label}</a>`;
@@ -1585,11 +1621,36 @@ function _escapeAndLink(text) {
         (match) => `<a href="https://${match}" target="_blank" rel="noopener noreferrer" class="fred-link-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> View Link</a>`
     );
 
-    // ── Restore phone number tokens as WhatsApp buttons ───────────────────
+    // ── Restore phone number tokens as Contact Agent popups ──────────────
     _waButtons.forEach((intl, idx) => {
-        const waUrl = `https://wa.me/${intl}`;
-        const btn   = `<a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="fred-wa-btn"><i class="fa-brands fa-whatsapp"></i> Chat on WhatsApp</a>`;
-        formatted   = formatted.replace(`__WA_BTN_${idx}__`, btn);
+        // Extract nearby property context from formatted text
+        const tokenPos   = formatted.indexOf(`__WA_BTN_${idx}__`);
+        const nearbyText = tokenPos > 0 ? formatted.slice(Math.max(0, tokenPos - 400), tokenPos) : '';
+        // Strip any HTML tags left in the nearby text before searching
+        const cleanNearby = nearbyText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        const optMatch   = cleanNearby.match(/Option\s*\d+[:\-\s]+([^•\n<]{5,100})/i);
+        const context    = optMatch ? optMatch[1].trim().replace(/\.$/, '').slice(0, 100) : '';
+
+        const waMsg   = encodeURIComponent(
+            `Hi, I saw your property listing${context ? ' (' + context + ')' : ''} on EasyFind and I'm interested. Please can you give me more details?`
+        );
+        const waUrl   = `https://wa.me/${intl}?text=${waMsg}`;
+        const callUrl = `tel:+${intl}`;
+        const popupId = `contact-popup-wa-${idx}-${Math.random().toString(36).slice(2, 8)}`;
+        const btn     = `<span class="fred-contact-wrap">
+            <button class="fred-contact-btn" onclick="(function(e){e.stopPropagation();var p=document.getElementById('${popupId}');p.style.display=p.style.display==='flex'?'none':'flex';})(event)">
+                <i class="fa-solid fa-address-book"></i> Contact Agent
+            </button>
+            <div class="fred-contact-popup" id="${popupId}" style="display:none;">
+                <a href="${callUrl}" class="fred-contact-option fred-call-btn">
+                    <i class="fa-solid fa-phone"></i> Direct Call
+                </a>
+                <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="fred-contact-option fred-wa-option">
+                    <i class="fa-brands fa-whatsapp"></i> Message on WhatsApp
+                </a>
+            </div>
+        </span>`;
+        formatted = formatted.replace(`__WA_BTN_${idx}__`, btn);
     });
 
     // Convert newlines to <br>
