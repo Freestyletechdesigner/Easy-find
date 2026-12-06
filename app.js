@@ -969,53 +969,75 @@ app.post('/api/admin/logs/fred', (req, res) => {
     res.json({ ok: true });
 });
 
-// ── Tail Fred's PM2 log file and push lines into the buffer ───────────────
-// This runs entirely on the Node side — no changes needed to Fred's Python code.
-// Works as long as PM2 writes Fred's output to a predictable path.
+// ── Tail Fred's log file and push lines into the buffer ──────────────────
+// Checks both PM2 and systemd/custom log paths.
 (function _tailFredLog() {
     const FRED_LOG_PATHS = [
-        '/root/.pm2/logs/fred-out.log',
-        '/var/log/easyfind/fred-out.log',
         process.env.FRED_LOG_PATH || '',
+        '/var/log/easyfind/fred-out.log',
+        '/var/log/easyfind/fred.log',
+        '/root/.pm2/logs/fred-out.log',
+        '/root/.pm2/logs/fred-error.log',
+        '/var/log/fred.log',
     ].filter(Boolean);
 
-    let tailPath = null;
+    // Find all existing log files (may be more than one)
+    const activePaths = [];
     for (const p of FRED_LOG_PATHS) {
         try {
-            if (fs.existsSync(p)) { tailPath = p; break; }
+            if (fs.existsSync(p)) {
+                activePaths.push({ path: p, size: fs.statSync(p).size });
+                console.log(`[Logs] Tailing Fred log: ${p}`);
+            }
         } catch (_) {}
     }
 
-    if (!tailPath) {
-        console.log('[Logs] Fred log file not found — Fred logs will not appear in admin logs until /api/admin/logs/fred is called.');
+    if (activePaths.length === 0) {
+        // Try to discover via journalctl as a fallback — spawn a tail process
+        try {
+            const { spawn } = require('child_process');
+            const journal = spawn('journalctl', ['-u', 'fred', '-f', '-n', '0', '--output=cat'], {
+                stdio: ['ignore', 'pipe', 'pipe']
+            });
+            const pushJournal = (data) => {
+                String(data).split('\n').forEach(line => {
+                    const t = line.trim();
+                    if (t) pushLog('fred', t);
+                });
+            };
+            journal.stdout.on('data', pushJournal);
+            journal.stderr.on('data', pushJournal);
+            journal.on('error', () => {}); // journalctl not available — silent fail
+            console.log('[Logs] Tailing Fred via journalctl -u fred');
+        } catch (_) {
+            console.log('[Logs] Fred log file not found — set FRED_LOG_PATH in .env or Fred logs will not appear.');
+        }
         return;
     }
 
-    console.log(`[Logs] Tailing Fred log: ${tailPath}`);
-
-    let fileSize = 0;
-    try { fileSize = fs.statSync(tailPath).size; } catch (_) {}
-
-    // Poll every 1.5s — same interval as the admin logs page
+    // Poll each found log file every 1.5s for new lines
     setInterval(() => {
-        try {
-            const stat = fs.statSync(tailPath);
-            if (stat.size <= fileSize) return;        // nothing new
-            const stream = fs.createReadStream(tailPath, {
-                start:    fileSize,
-                end:      stat.size - 1,
-                encoding: 'utf8',
-            });
-            let chunk = '';
-            stream.on('data', d => { chunk += d; });
-            stream.on('end', () => {
-                fileSize = stat.size;
-                chunk.split('\n').forEach(line => {
-                    const trimmed = line.trim();
-                    if (trimmed) pushLog('fred', trimmed);
+        for (const entry of activePaths) {
+            try {
+                const stat = fs.statSync(entry.path);
+                if (stat.size <= entry.size) continue;
+                const stream = fs.createReadStream(entry.path, {
+                    start:    entry.size,
+                    end:      stat.size - 1,
+                    encoding: 'utf8',
                 });
-            });
-        } catch (_) {}
+                let chunk = '';
+                stream.on('data', d => { chunk += d; });
+                stream.on('end', () => {
+                    entry.size = stat.size;
+                    chunk.split('\n').forEach(line => {
+                        const trimmed = line.trim();
+                        if (trimmed) pushLog('fred', trimmed);
+                    });
+                });
+                stream.on('error', () => {});
+            } catch (_) {}
+        }
     }, 1500);
 })();
 
