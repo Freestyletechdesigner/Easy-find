@@ -362,8 +362,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!container) return;
         const url = URL.createObjectURL(file);
         container.innerHTML = `
-            <div class="preview-item" style="position:relative;display:inline-block;margin:6px 0;">
-                <video src="${url}" controls style="max-width:100%;max-height:180px;border-radius:8px;display:block;"></video>
+            <div class="preview-item" style="position:relative;display:block;width:100%;margin:6px 0;">
+                <video src="${url}" controls style="width:100%;max-height:240px;border-radius:8px;display:block;"></video>
                 <button type="button" class="remove-preview" onclick="removeVideo()" style="position:absolute;top:4px;right:4px;">×</button>
             </div>`;
     }
