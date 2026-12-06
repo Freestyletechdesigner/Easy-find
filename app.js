@@ -969,76 +969,77 @@ app.post('/api/admin/logs/fred', (req, res) => {
     res.json({ ok: true });
 });
 
-// ── Tail Fred's log file and push lines into the buffer ──────────────────
-// Checks both PM2 and systemd/custom log paths.
+// ── Tail Fred's log and push lines into the buffer ───────────────────────
+// Fred runs as a systemd service (StandardOutput=journal) so its logs
+// go to journalctl, not a file. We spawn `journalctl -u fred -f` and
+// pipe each line into the admin log buffer as src: "fred".
 (function _tailFredLog() {
+    // First try file-based paths (PM2 setups)
     const FRED_LOG_PATHS = [
         process.env.FRED_LOG_PATH || '',
         '/var/log/easyfind/fred-out.log',
         '/var/log/easyfind/fred.log',
         '/root/.pm2/logs/fred-out.log',
-        '/root/.pm2/logs/fred-error.log',
-        '/var/log/fred.log',
     ].filter(Boolean);
 
-    // Find all existing log files (may be more than one)
-    const activePaths = [];
     for (const p of FRED_LOG_PATHS) {
         try {
             if (fs.existsSync(p)) {
-                activePaths.push({ path: p, size: fs.statSync(p).size });
-                console.log(`[Logs] Tailing Fred log: ${p}`);
+                let fileSize = fs.statSync(p).size;
+                console.log(`[Logs] Tailing Fred log file: ${p}`);
+                setInterval(() => {
+                    try {
+                        const stat = fs.statSync(p);
+                        if (stat.size <= fileSize) return;
+                        const stream = fs.createReadStream(p, { start: fileSize, end: stat.size - 1, encoding: 'utf8' });
+                        let chunk = '';
+                        stream.on('data', d => { chunk += d; });
+                        stream.on('end', () => {
+                            fileSize = stat.size;
+                            chunk.split('\n').forEach(line => { const t = line.trim(); if (t) pushLog('fred', t); });
+                        });
+                        stream.on('error', () => {});
+                    } catch (_) {}
+                }, 1500);
+                return; // found a file — no need for journalctl
             }
         } catch (_) {}
     }
 
-    if (activePaths.length === 0) {
-        // Try to discover via journalctl as a fallback — spawn a tail process
-        try {
-            const { spawn } = require('child_process');
-            const journal = spawn('journalctl', ['-u', 'fred', '-f', '-n', '0', '--output=cat'], {
-                stdio: ['ignore', 'pipe', 'pipe']
-            });
-            const pushJournal = (data) => {
-                String(data).split('\n').forEach(line => {
-                    const t = line.trim();
-                    if (t) pushLog('fred', t);
-                });
-            };
-            journal.stdout.on('data', pushJournal);
-            journal.stderr.on('data', pushJournal);
-            journal.on('error', () => {}); // journalctl not available — silent fail
-            console.log('[Logs] Tailing Fred via journalctl -u fred');
-        } catch (_) {
-            console.log('[Logs] Fred log file not found — set FRED_LOG_PATH in .env or Fred logs will not appear.');
-        }
-        return;
-    }
+    // Fred uses systemd journal — spawn journalctl and stream its output
+    try {
+        const { spawn } = require('child_process');
+        // -u fred: only Fred's unit
+        // -f: follow (like tail -f)
+        // -n 0: start from now, don't replay old logs
+        // --output=cat: plain text, no metadata prefix
+        const journal = spawn('/usr/bin/journalctl', ['-u', 'fred', '-f', '-n', '0', '--output=cat'], {
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
 
-    // Poll each found log file every 1.5s for new lines
-    setInterval(() => {
-        for (const entry of activePaths) {
-            try {
-                const stat = fs.statSync(entry.path);
-                if (stat.size <= entry.size) continue;
-                const stream = fs.createReadStream(entry.path, {
-                    start:    entry.size,
-                    end:      stat.size - 1,
-                    encoding: 'utf8',
-                });
-                let chunk = '';
-                stream.on('data', d => { chunk += d; });
-                stream.on('end', () => {
-                    entry.size = stat.size;
-                    chunk.split('\n').forEach(line => {
-                        const trimmed = line.trim();
-                        if (trimmed) pushLog('fred', trimmed);
-                    });
-                });
-                stream.on('error', () => {});
-            } catch (_) {}
-        }
-    }, 1500);
+        let buf = '';
+        const onData = (data) => {
+            buf += String(data);
+            const lines = buf.split('\n');
+            buf = lines.pop(); // keep incomplete last line
+            lines.forEach(line => { const t = line.trim(); if (t) pushLog('fred', t); });
+        };
+
+        journal.stdout.on('data', onData);
+        journal.stderr.on('data', onData);
+
+        journal.on('error', (err) => {
+            console.warn('[Logs] journalctl spawn error:', err.message, '— Fred logs unavailable in admin panel');
+        });
+
+        journal.on('exit', (code) => {
+            if (code !== 0) console.warn(`[Logs] journalctl exited with code ${code}`);
+        });
+
+        console.log('[Logs] Streaming Fred logs via journalctl -u fred');
+    } catch (err) {
+        console.warn('[Logs] Cannot tail Fred logs:', err.message);
+    }
 })();
 
 
