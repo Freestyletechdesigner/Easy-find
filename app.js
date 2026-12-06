@@ -969,6 +969,56 @@ app.post('/api/admin/logs/fred', (req, res) => {
     res.json({ ok: true });
 });
 
+// ── Tail Fred's PM2 log file and push lines into the buffer ───────────────
+// This runs entirely on the Node side — no changes needed to Fred's Python code.
+// Works as long as PM2 writes Fred's output to a predictable path.
+(function _tailFredLog() {
+    const FRED_LOG_PATHS = [
+        '/root/.pm2/logs/fred-out.log',
+        '/var/log/easyfind/fred-out.log',
+        process.env.FRED_LOG_PATH || '',
+    ].filter(Boolean);
+
+    let tailPath = null;
+    for (const p of FRED_LOG_PATHS) {
+        try {
+            if (fs.existsSync(p)) { tailPath = p; break; }
+        } catch (_) {}
+    }
+
+    if (!tailPath) {
+        console.log('[Logs] Fred log file not found — Fred logs will not appear in admin logs until /api/admin/logs/fred is called.');
+        return;
+    }
+
+    console.log(`[Logs] Tailing Fred log: ${tailPath}`);
+
+    let fileSize = 0;
+    try { fileSize = fs.statSync(tailPath).size; } catch (_) {}
+
+    // Poll every 1.5s — same interval as the admin logs page
+    setInterval(() => {
+        try {
+            const stat = fs.statSync(tailPath);
+            if (stat.size <= fileSize) return;        // nothing new
+            const stream = fs.createReadStream(tailPath, {
+                start:    fileSize,
+                end:      stat.size - 1,
+                encoding: 'utf8',
+            });
+            let chunk = '';
+            stream.on('data', d => { chunk += d; });
+            stream.on('end', () => {
+                fileSize = stat.size;
+                chunk.split('\n').forEach(line => {
+                    const trimmed = line.trim();
+                    if (trimmed) pushLog('fred', trimmed);
+                });
+            });
+        } catch (_) {}
+    }, 1500);
+})();
+
 
 // ── Fred pending reply store ───────────────────────────────────────────────
 // When Fred is processing slowly, we store the reply here keyed by session_id
