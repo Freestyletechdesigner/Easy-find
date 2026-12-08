@@ -8,6 +8,56 @@ let _pendingPostDraft = null;   // draft collected by Fred for property posting
 let _agentAttachFiles = [];     // files staged by the agent via the attach button
 const synth = window.speechSynthesis;
 
+// ── Nigerian male voice selector ───────────────────────────────────────────
+// Priority order:
+//   1. Any voice explicitly labelled Nigerian / Nigeria
+//   2. Any en-NG locale voice (male preferred)
+//   3. Any African English voice (en-ZA, en-GH, en-KE, en-TZ)
+//   4. Male en-US/en-GB voice (David, Mark, Richard, James)
+//   5. Any English male voice
+//   6. First available English voice
+// Voices load asynchronously, so we cache on first successful resolve.
+let _fredVoice = null;
+
+function _getNigerianVoice() {
+    if (_fredVoice) return _fredVoice;
+
+    const voices = synth.getVoices();
+    if (!voices.length) return null;
+
+    const isMale = v => /\b(male|man|david|mark|richard|james|daniel|liam|thomas|george|rishi|reed|aaron|fred|guy|brian)\b/i.test(v.name);
+
+    // 1. Nigerian-labelled
+    let pick = voices.find(v => /nigeri/i.test(v.name));
+    // 2. en-NG locale — prefer male
+    if (!pick) pick = voices.find(v => v.lang === 'en-NG' && isMale(v));
+    if (!pick) pick = voices.find(v => v.lang === 'en-NG');
+    // 3. Other African English locales — prefer male
+    if (!pick) pick = voices.find(v => /^en-(ZA|GH|KE|TZ)/i.test(v.lang) && isMale(v));
+    if (!pick) pick = voices.find(v => /^en-(ZA|GH|KE|TZ)/i.test(v.lang));
+    // 4. Well-known male en-US / en-GB names
+    if (!pick) pick = voices.find(v => /^en/.test(v.lang) && /\b(david|mark|richard|james|daniel|liam|thomas|george|rishi|reed|aaron|brian|guy)\b/i.test(v.name));
+    // 5. Any English male voice
+    if (!pick) pick = voices.find(v => /^en/.test(v.lang) && isMale(v));
+    // 6. Any English voice
+    if (!pick) pick = voices.find(v => /^en/.test(v.lang));
+
+    _fredVoice = pick || null;
+    return _fredVoice;
+}
+
+// Apply Nigerian male voice + standard settings to any utterance
+function _applyFredVoice(utterance) {
+    const voice = _getNigerianVoice();
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice ? voice.lang : 'en-NG';
+}
+
+// Voices may not be ready yet — reset cache when the list loads
+if (synth.onvoiceschanged !== undefined) {
+    synth.onvoiceschanged = () => { _fredVoice = null; };
+}
+
 // ── Fred session helpers ───────────────────────────────────────────────────
 function _newFredSid() {
     // Generate a UUID v4 without any external library
@@ -742,6 +792,7 @@ function _speakStatusFiller(rawStatus) {
     synth.cancel();   // cut off any prior speech
     const u = new SpeechSynthesisUtterance(entry.voice);
     u.rate = 1.05;
+    _applyFredVoice(u);
     synth.speak(u);
 }
 
@@ -862,6 +913,7 @@ async function _voiceHandleUserTurn(text) {
         synth.cancel();
         const opener = new SpeechSynthesisUtterance('Hmm, let me check that for you.');
         opener.rate = 1.05;
+        _applyFredVoice(opener);
         synth.speak(opener);
     }
 
@@ -958,6 +1010,7 @@ function _voiceSpeakReply(text) {
 
     const utterance      = new SpeechSynthesisUtterance(text);
     utterance.rate       = 1;
+    _applyFredVoice(utterance);
     utterance.onend      = () => {
         if (!voiceModeActive) return;
         VIZ.getMicViz().stop();
@@ -1021,6 +1074,7 @@ function speakAiText(text) {
 
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate  = 1;
+    _applyFredVoice(utterance);
     utterance.onstart = () => {
         document.getElementById('aiSpeakingOverlay').style.display = 'flex';
         document.getElementById('aiSpeakingText').textContent      = text;
