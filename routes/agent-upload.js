@@ -998,8 +998,8 @@ setInterval(() => {
         if (err) return;
 
         files.forEach(file => {
-            // Only act on files that are NOT your final .webp format
-            if (!file.endsWith('.webp')) {
+            // Only act on temp files — keep final .webp images and .mp4 videos
+            if (!file.endsWith('.webp') && !file.endsWith('.mp4')) {
                 const filePath = path.join(UPLOAD_DIR, file);
                 
                 // Check if file is at least 5 minutes old before deleting

@@ -9,7 +9,7 @@ module.exports = {
     {
       name: 'easyfind',
       script: 'app.js',
-      cwd: '/var/www/easy-find',
+      cwd: '/var/www/easyfind',
       instances: 1,
       autorestart: true,
       watch: false,

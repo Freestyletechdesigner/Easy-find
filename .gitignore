@@ -34,6 +34,11 @@ face-models/
 # User-uploaded profile images — stored on server, not in repo
 user-profiles/
 
+# Agent-uploaded property images and videos — live on server disk, never in repo
+# Wiping this on deploy destroys all property media
+agent-loged/upload-property/*
+!agent-loged/upload-property/.gitkeep
+
 # Python bytecode
 __pycache__/
 *.pyc
