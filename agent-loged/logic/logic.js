@@ -506,7 +506,32 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 }
             } else {
-                handleFiles(files, true);
+                // Edit zone — same split: images to handleFiles, video to edit video state
+                const imageFiles = files.filter(f => f.type.startsWith('image/'));
+                const videoFiles = files.filter(f => f.type.startsWith('video/'));
+                if (imageFiles.length) handleFiles(imageFiles, true);
+                if (videoFiles.length) {
+                    const file = videoFiles[0];
+                    if (file.size > 400 * 1024 * 1024) {
+                        alertBox.error('File Too Large', 'Video must be under 400 MB');
+                        return;
+                    }
+                    const container = document.getElementById('editVideoPreviewContainer');
+                    if (container) container.innerHTML = `<div style="padding:10px;display:flex;align-items:center;gap:8px;color:var(--accent-teal,#66eae3);"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
+                    compressVideoForUpload(file).then(compressed => {
+                        editSelectedVideo = compressed;
+                        editExistingVideo = null;
+                        const removeFlag = document.getElementById('editRemoveVideo');
+                        if (removeFlag) removeFlag.value = '0';
+                        renderEditVideoPreview();
+                    }).catch(() => {
+                        editSelectedVideo = file;
+                        editExistingVideo = null;
+                        const removeFlag = document.getElementById('editRemoveVideo');
+                        if (removeFlag) removeFlag.value = '0';
+                        renderEditVideoPreview();
+                    });
+                }
             }
         });
     }
@@ -518,7 +543,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Stop click events on edit input from bubbling
     if (editFileInput) {
         editFileInput.addEventListener('click', (e) => e.stopPropagation());
-        editFileInput.addEventListener('change', (e) => handleFiles(e.target.files, true));
+        // NOTE: the full change handler (splitting images + video) is registered
+        // further down in the edit video wiring block — do NOT add another one here
     }
 
     function updateImagePreview() {
