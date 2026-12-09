@@ -1109,6 +1109,13 @@ function toggleButtons() {
     sendBtn.style.display = hasText ? 'flex'  : 'none';
 }
 
+// Opera's built-in AI / Flow features can swallow the inline oninput event.
+// Attaching via addEventListener with multiple event types ensures the button
+// swap fires in Opera, Samsung Internet, and other non-Chrome browsers too.
+['input', 'keydown', 'keyup', 'paste', 'cut'].forEach(evt =>
+    userInput.addEventListener(evt, () => { toggleButtons(); autoGrow(userInput); })
+);
+
 function appendMessageUI(role, text) {
     const row = document.createElement('div');
     row.className = `chat-row ${role}`;
