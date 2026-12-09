@@ -271,8 +271,10 @@ app.get('/api/geocode', async (req, res) => {
     if (!location) return res.json({ success: false });
 
     try {
-        const query      = encodeURIComponent(`${location}, Enugu State, Nigeria`);
-        const url        = `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1`;
+        // Use the location exactly as sent — the client already appends ", Nigeria"
+        // Do NOT append a city/state here; it corrupts searches outside Enugu
+        const query      = encodeURIComponent(location);
+        const url        = `https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1&countrycodes=ng`;
         const controller = new AbortController();
         const timeout    = setTimeout(() => controller.abort(), 5000);
 

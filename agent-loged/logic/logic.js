@@ -813,7 +813,11 @@ async function getCoordinatesWithFallback(locationText) {
     if (!locationText) return null;
 
     try {
-        const searchText = `${locationText}, Enugu, Nigeria`;
+        // Send the location exactly as typed — no hardcoded city appended.
+        // Nigeria is appended only as a country hint to narrow results.
+        const searchText = locationText.toLowerCase().includes('nigeria')
+            ? locationText
+            : `${locationText}, Nigeria`;
         console.log('🌍 Geocoding:', searchText);
 
         // Use the server-side proxy to avoid CORS/User-Agent issues on mobile
@@ -1318,71 +1322,75 @@ function propertyCard(p) {
 
     function renderEditVideoPreview() {
         const container = document.getElementById('editVideoPreviewContainer');
-        const zone      = document.getElementById('editVideoUploadZone');
         if (!container) return;
         container.innerHTML = '';
 
         if (editSelectedVideo) {
-            // Show the newly picked local video
             const url = URL.createObjectURL(editSelectedVideo);
             container.innerHTML = `
                 <div class="preview-item" style="position:relative;display:block;width:100%;margin:6px 0;">
                     <video src="${url}" controls style="width:100%;max-height:200px;border-radius:8px;display:block;"></video>
                     <button type="button" class="remove-preview" onclick="removeEditVideo()" style="position:absolute;top:4px;right:4px;">×</button>
                 </div>`;
-            if (zone) zone.style.display = 'none';
         } else if (editExistingVideo) {
-            // Show the existing server video
             container.innerHTML = `
                 <div class="preview-item" style="position:relative;display:block;width:100%;margin:6px 0;">
                     <video src="/agent-loged/upload-property/${encodeURIComponent(editExistingVideo)}" controls style="width:100%;max-height:200px;border-radius:8px;display:block;"></video>
                     <button type="button" class="remove-preview" onclick="removeEditVideo()" style="position:absolute;top:4px;right:4px;">×</button>
                 </div>`;
-            if (zone) zone.style.display = 'none';
-        } else {
-            if (zone) zone.style.display = '';
         }
     }
 
     window.removeEditVideo = function() {
         editSelectedVideo = null;
         editExistingVideo = null;
-        const inp = document.getElementById('editVideoInput');
+        const inp = document.getElementById('editFileInput');
         if (inp) inp.value = '';
         const removeFlag = document.getElementById('editRemoveVideo');
         if (removeFlag) removeFlag.value = '1';
         renderEditVideoPreview();
     };
 
-    // Wire up the edit video file input
-    const editVideoInput = document.getElementById('editVideoInput');
-    if (editVideoInput) {
-        editVideoInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            if (file.size > 400 * 1024 * 1024) {
-                alertBox.error('File Too Large', 'Video must be under 400 MB');
-                editVideoInput.value = '';
-                return;
+    // Wire up the edit combined media file input (images + video in one zone)
+    const editFileInput = document.getElementById('editFileInput');
+    if (editFileInput) {
+        editFileInput.addEventListener('change', (e) => {
+            const files = Array.from(e.target.files);
+            const imageFiles = files.filter(f => f.type.startsWith('image/'));
+            const videoFiles = files.filter(f => f.type.startsWith('video/'));
+
+            // Handle images via existing edit image handler
+            if (imageFiles.length) handleFiles(imageFiles, true);
+
+            // Handle video — same compression path as new-post
+            if (videoFiles.length) {
+                const file = videoFiles[0];
+                if (file.size > 400 * 1024 * 1024) {
+                    alertBox.error('File Too Large', 'Video must be under 400 MB');
+                    return;
+                }
+                const container = document.getElementById('editVideoPreviewContainer');
+                if (container) container.innerHTML = `<div style="padding:10px;display:flex;align-items:center;gap:8px;color:var(--accent-teal,#66eae3);"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
+                _editVideoCompressing = true;
+                compressVideoForUpload(file).then(compressed => {
+                    editSelectedVideo = compressed;
+                    editExistingVideo = null;
+                    _editVideoCompressing = false;
+                    const removeFlag = document.getElementById('editRemoveVideo');
+                    if (removeFlag) removeFlag.value = '0';
+                    renderEditVideoPreview();
+                }).catch(() => {
+                    editSelectedVideo = file;
+                    editExistingVideo = null;
+                    _editVideoCompressing = false;
+                    const removeFlag = document.getElementById('editRemoveVideo');
+                    if (removeFlag) removeFlag.value = '0';
+                    renderEditVideoPreview();
+                });
             }
-            const container = document.getElementById('editVideoPreviewContainer');
-            if (container) container.innerHTML = `<div style="padding:10px;display:flex;align-items:center;gap:8px;color:var(--accent-teal,#66eae3);"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
-            _editVideoCompressing = true;
-            compressVideoForUpload(file).then(compressed => {
-                editSelectedVideo = compressed;
-                editExistingVideo = null;
-                _editVideoCompressing = false;
-                const removeFlag = document.getElementById('editRemoveVideo');
-                if (removeFlag) removeFlag.value = '0';
-                renderEditVideoPreview();
-            }).catch(() => {
-                editSelectedVideo = file;
-                editExistingVideo = null;
-                _editVideoCompressing = false;
-                const removeFlag = document.getElementById('editRemoveVideo');
-                if (removeFlag) removeFlag.value = '0';
-                renderEditVideoPreview();
-            });
+
+            // Reset input so the same file can be re-picked if needed
+            e.target.value = '';
         });
     }
 
@@ -1525,7 +1533,7 @@ function propertyCard(p) {
         editExistingVideo = p.videoName || null;
         const removeFlag = document.getElementById('editRemoveVideo');
         if (removeFlag) removeFlag.value = '0';
-        const editVidInput = document.getElementById('editVideoInput');
+        const editVidInput = document.getElementById('editFileInput');
         if (editVidInput) editVidInput.value = '';
         renderEditVideoPreview();
 
@@ -1730,8 +1738,11 @@ window.closeMapPicker = function () {
         resultsEl.innerHTML = '<p style="font-size:0.8rem;color:#888;padding:4px;">Searching...</p>';
 
         try {
+            const searchQuery = input.toLowerCase().includes('nigeria')
+                ? input
+                : `${input}, Nigeria`;
             const res  = await fetch(
-                `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(input + ', Enugu, Nigeria')}&limit=5`,
+                `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=5&countrycodes=ng`,
                 { headers: { 'User-Agent': 'EasyFind-Property-Marketplace' } }
             );
             const data = await res.json();

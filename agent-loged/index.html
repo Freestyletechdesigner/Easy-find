@@ -266,24 +266,14 @@
             <div class="modal-body">
                 <form enctype="multipart/form-data" id="editPropertyForm">
                     <div class="form-group">
-                        <label>Property Images</label>
+                        <label>Photos &amp; Video <span style="color:#888;font-size:12px;font-weight:400;">(up to 19 photos + 1 video)</span></label>
                         <div class="upload-preview" id="editImagePreviewContainer"></div>
-                        <div class="image-upload-zone" onclick="document.getElementById('editFileInput').click()">
-                            <input type="file" name="file" id="editFileInput" class="upload-input" accept="image/*" multiple>
-                            <div class="upload-icon"><i class="fa-solid fa-cloud"></i></div>
-                            <div class="upload-text">Click to upload new images</div>
-                            <div class="upload-hint">PNG, JPG, GIF, WEBP</div>
-                        </div>
-                    </div>
-
-                    <div class="form-group">
-                        <label>Property Video <span style="font-weight:400;opacity:.6;font-size:12px;">(optional — MP4, MOV, WEBM, max 400MB)</span></label>
                         <div id="editVideoPreviewContainer"></div>
-                        <div class="image-upload-zone" onclick="document.getElementById('editVideoInput').click()" id="editVideoUploadZone">
-                            <input type="file" id="editVideoInput" class="upload-input" accept="video/mp4,video/quicktime,video/webm,video/x-msvideo">
-                            <div class="upload-icon"><i class="fa-solid fa-video"></i></div>
-                            <div class="upload-text">Click to upload or replace video</div>
-                            <div class="upload-hint">MP4, MOV, WEBM, AVI</div>
+                        <div class="image-upload-zone" id="editMediaUploadZone" onclick="document.getElementById('editFileInput').click()">
+                            <input type="file" name="file" id="editFileInput" class="upload-input" accept="image/*,video/mp4,video/quicktime,video/webm,video/x-msvideo" multiple>
+                            <div class="upload-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div>
+                            <div class="upload-text">Click to upload photos or a video</div>
+                            <div class="upload-hint">PNG, JPG, GIF, WEBP · MP4, MOV, WEBM</div>
                         </div>
                         <input type="hidden" name="removeVideo" id="editRemoveVideo" value="0">
                     </div>
