@@ -734,7 +734,7 @@ async function processAndSaveImages(files, agentId, agentName = '') {
     });
 
     // Edit property post
-    app.patch('/api/edit/post/:id', requireAgent, upload.array('file'), [
+    app.patch('/api/edit/post/:id', requireAgent, upload.fields([{ name: 'file', maxCount: 59 }, { name: 'video', maxCount: 1 }]), [
         check('title').notEmpty().withMessage('Title is required').trim().escape(),
         check('type').notEmpty().withMessage('Property type is required').trim().escape(),
         check('category').notEmpty().isIn(['sale', 'rent', 'shortlet']).withMessage('Invalid category'),
@@ -795,11 +795,30 @@ async function processAndSaveImages(files, agentId, agentName = '') {
             }
     
             // Cleanly compress new image files if uploaded during patch update edit requests
-            const newImageNames = req.files && req.files.length 
-                ? await processAndSaveImages(req.files, agentId, req.session.agent.name || 'Easy Find Agent') 
+            const newImageNames = req.files && req.files['file'] && req.files['file'].length 
+                ? await processAndSaveImages(req.files['file'], agentId, req.session.agent.name || 'Easy Find Agent') 
                 : [];
                 
            const combinedImages = [...new Set([...keepImages, ...newImageNames])];
+
+            // Handle video — compress new one, or delete existing if removeVideo flag sent
+            const videoFiles = req.files && req.files['video'] ? req.files['video'] : [];
+            if (videoFiles.length > 0) {
+                // Delete old video file if one exists
+                if (agentPost.videoName) {
+                    try { fs.unlinkSync(path.join(UPLOAD_DIR, agentPost.videoName)); } catch (_) {}
+                }
+                const newVideoName = `${agentId}_${Date.now()}_video.mp4`;
+                const newVideoPath = path.join(UPLOAD_DIR, newVideoName);
+                await compressVideo(videoFiles[0].path, newVideoPath);
+                agentPost.videoName = newVideoName;
+            } else if (req.body.removeVideo === '1') {
+                // Agent explicitly removed the video
+                if (agentPost.videoName) {
+                    try { fs.unlinkSync(path.join(UPLOAD_DIR, agentPost.videoName)); } catch (_) {}
+                }
+                agentPost.videoName = null;
+            }
     
             // Update fields safely
             agentPost.title = title;

@@ -1311,6 +1311,81 @@ function propertyCard(p) {
     let editSelectedFeatures = new Set();
     let currentEditId     = null;
 
+    // ── Edit modal video state ─────────────────────────────────────────────
+    let editSelectedVideo   = null;   // new File/Blob picked by the agent
+    let editExistingVideo   = null;   // filename already saved on the server
+    let _editVideoCompressing = false;
+
+    function renderEditVideoPreview() {
+        const container = document.getElementById('editVideoPreviewContainer');
+        const zone      = document.getElementById('editVideoUploadZone');
+        if (!container) return;
+        container.innerHTML = '';
+
+        if (editSelectedVideo) {
+            // Show the newly picked local video
+            const url = URL.createObjectURL(editSelectedVideo);
+            container.innerHTML = `
+                <div class="preview-item" style="position:relative;display:block;width:100%;margin:6px 0;">
+                    <video src="${url}" controls style="width:100%;max-height:200px;border-radius:8px;display:block;"></video>
+                    <button type="button" class="remove-preview" onclick="removeEditVideo()" style="position:absolute;top:4px;right:4px;">×</button>
+                </div>`;
+            if (zone) zone.style.display = 'none';
+        } else if (editExistingVideo) {
+            // Show the existing server video
+            container.innerHTML = `
+                <div class="preview-item" style="position:relative;display:block;width:100%;margin:6px 0;">
+                    <video src="/agent-loged/upload-property/${encodeURIComponent(editExistingVideo)}" controls style="width:100%;max-height:200px;border-radius:8px;display:block;"></video>
+                    <button type="button" class="remove-preview" onclick="removeEditVideo()" style="position:absolute;top:4px;right:4px;">×</button>
+                </div>`;
+            if (zone) zone.style.display = 'none';
+        } else {
+            if (zone) zone.style.display = '';
+        }
+    }
+
+    window.removeEditVideo = function() {
+        editSelectedVideo = null;
+        editExistingVideo = null;
+        const inp = document.getElementById('editVideoInput');
+        if (inp) inp.value = '';
+        const removeFlag = document.getElementById('editRemoveVideo');
+        if (removeFlag) removeFlag.value = '1';
+        renderEditVideoPreview();
+    };
+
+    // Wire up the edit video file input
+    const editVideoInput = document.getElementById('editVideoInput');
+    if (editVideoInput) {
+        editVideoInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            if (file.size > 400 * 1024 * 1024) {
+                alertBox.error('File Too Large', 'Video must be under 400 MB');
+                editVideoInput.value = '';
+                return;
+            }
+            const container = document.getElementById('editVideoPreviewContainer');
+            if (container) container.innerHTML = `<div style="padding:10px;display:flex;align-items:center;gap:8px;color:var(--accent-teal,#66eae3);"><i class="fa-solid fa-spinner fa-spin"></i> Compressing video…</div>`;
+            _editVideoCompressing = true;
+            compressVideoForUpload(file).then(compressed => {
+                editSelectedVideo = compressed;
+                editExistingVideo = null;
+                _editVideoCompressing = false;
+                const removeFlag = document.getElementById('editRemoveVideo');
+                if (removeFlag) removeFlag.value = '0';
+                renderEditVideoPreview();
+            }).catch(() => {
+                editSelectedVideo = file;
+                editExistingVideo = null;
+                _editVideoCompressing = false;
+                const removeFlag = document.getElementById('editRemoveVideo');
+                if (removeFlag) removeFlag.value = '0';
+                renderEditVideoPreview();
+            });
+        });
+    }
+
     function handleEditTypeChange() {
         const isLand = editTypeSelect.value === 'land';
         editGroupBeds.style.display  = isLand ? 'none' : '';
@@ -1445,6 +1520,15 @@ function propertyCard(p) {
         initEditFeatures(p.features);
         updateEditPreview();
 
+        // Pre-populate existing video
+        editSelectedVideo = null;
+        editExistingVideo = p.videoName || null;
+        const removeFlag = document.getElementById('editRemoveVideo');
+        if (removeFlag) removeFlag.value = '0';
+        const editVidInput = document.getElementById('editVideoInput');
+        if (editVidInput) editVidInput.value = '';
+        renderEditVideoPreview();
+
         document.getElementById('editModalOverlay').classList.add('active');
         document.body.style.overflow = 'hidden';
     }
@@ -1452,9 +1536,11 @@ function propertyCard(p) {
     window.closeEditModal = function() {
         document.getElementById('editModalOverlay').classList.remove('active');
         document.body.style.overflow = 'auto';
-        currentEditId  = null;
-        editImages     = [];
-        existingImages = [];
+        currentEditId     = null;
+        editImages        = [];
+        existingImages    = [];
+        editSelectedVideo = null;
+        editExistingVideo = null;
     };
 
     window.submitEdit = async function() {
@@ -1528,6 +1614,12 @@ function propertyCard(p) {
         const formData = new FormData(editForm);
         existingImages.forEach(image => formData.append('keepImages', image));
         editImages.forEach(file => formData.append('file', file));
+
+        // Append new video if one was picked; removeVideo flag is already in the form
+        if (editSelectedVideo) {
+            const videoFilename = editSelectedVideo.name || `video_${Date.now()}.mp4`;
+            formData.append('video', editSelectedVideo, videoFilename);
+        }
 
         btn.disabled          = true;
         spinner.style.display = 'inline-block';
