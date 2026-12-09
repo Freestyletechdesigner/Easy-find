@@ -1378,7 +1378,7 @@ function propertyCard(p) {
     };
 
     // Wire up the edit combined media file input (images + video in one zone)
-    const editFileInput = document.getElementById('editFileInput');
+    // NOTE: editFileInput is already declared above — no re-declaration needed
     if (editFileInput) {
         editFileInput.addEventListener('change', (e) => {
             const files = Array.from(e.target.files);
