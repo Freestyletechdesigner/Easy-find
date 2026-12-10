@@ -625,7 +625,26 @@ async def search_properties(query: str, n: int = 5) -> tuple:
     if not results.get("metadatas") or not results["metadatas"][0]:
         return "", []
 
-    candidates = results["metadatas"][0]
+    candidates  = results["metadatas"][0]
+    distances   = results["distances"][0]
+
+    # ── Relevance threshold ───────────────────────────────────────────────────
+    # ChromaDB cosine distance: 0 = identical, 2 = completely unrelated.
+    # Only keep candidates whose distance is below the threshold — anything
+    # above means the local database has nothing relevant to this query and
+    # Fred should fall through to the web search instead.
+    RELEVANCE_THRESHOLD = 0.75
+    relevant = [
+        (meta, dist) for meta, dist in zip(candidates, distances)
+        if dist <= RELEVANCE_THRESHOLD
+    ]
+    if not relevant:
+        print(f"[Fred] All local results above relevance threshold ({RELEVANCE_THRESHOLD}) — falling back to web")
+        return "", []
+
+    candidates = [meta for meta, _ in relevant]
+    print(f"[Fred] {len(candidates)} relevant local result(s) below distance {RELEVANCE_THRESHOLD}")
+
     scored     = sorted(candidates, key=lambda m: _score(m, intent))
 
     # Filter land out of dwelling searches
@@ -649,6 +668,15 @@ async def search_properties(query: str, n: int = 5) -> tuple:
             scored = price_filtered
 
     top   = scored[:n]
+
+    # Drop results where every dimension mismatched (score so high they're irrelevant)
+    # Score ≥ 100 means the property type is completely wrong (hard penalty)
+    # Score ≥ 60  means price AND beds are both wrong — not useful
+    top = [m for m in top if _score(m, intent) < 100]
+    if not top:
+        print("[Fred] All remaining local results scored too poorly — falling back to web")
+        return "", []
+
     cards = [_property_card(m, i + 1) for i, m in enumerate(top)]
     return "\n\n".join(cards), top
 

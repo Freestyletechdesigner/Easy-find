@@ -1546,8 +1546,8 @@ function propertyCard(p) {
         document.getElementById('editDescription').value = p.description || '';
         
         // Populate hidden layout map input fields if they exist in your edit form schema
-        if (document.getElementById('editLat')) document.getElementById('editLat').value = p.lat || '';
-        if (document.getElementById('editLng')) document.getElementById('editLng').value = p.lng || '';
+        if (document.getElementById('editLat')) document.getElementById('editLat').value = p.latitude || p.lat || '';
+        if (document.getElementById('editLng')) document.getElementById('editLng').value = p.longitude || p.lng || '';
         
         editTypeSelect.value = (p.type || 'house').toLowerCase();
         handleEditTypeChange();
@@ -1582,8 +1582,8 @@ function propertyCard(p) {
         const spinner = btn.querySelector('.spinner');
         const btnText = btn.querySelector('.btn-text');
 
-        if (editImages.length === 0 && existingImages.length === 0) { 
-            alertBox.warning('No Images', 'Please keep or upload at least one image'); 
+        if (editImages.length === 0 && existingImages.length === 0 && !editSelectedVideo && !editExistingVideo) { 
+            alertBox.warning('No Media', 'Please keep or upload at least one image or a video'); 
             return; 
         }
 
