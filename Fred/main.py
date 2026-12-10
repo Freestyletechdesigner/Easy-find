@@ -2181,7 +2181,22 @@ Reply with ONLY valid JSON, no markdown:
 
             context_str, metadatas = await search_properties(working_msg)
 
-            if context_str:
+            # Determine whether local results actually satisfy the query location.
+            # If the user asked for a specific area and none of the local results
+            # are in that area, still run the web search — show web results first,
+            # then append local results as "also available" options.
+            _local_satisfies = False
+            if context_str and intent_data.get("location"):
+                _asked_loc = intent_data["location"].lower()
+                _local_satisfies = any(
+                    _asked_loc in (m.get("location", "") or "").lower()
+                    for m in metadatas
+                )
+            elif context_str:
+                # No specific location requested — local results are fine
+                _local_satisfies = True
+
+            if context_str and _local_satisfies:
                 context = (
                     "Available property listings from EasyFind database:\n\n"
                     + context_str
@@ -2189,7 +2204,8 @@ Reply with ONLY valid JSON, no markdown:
                 )
                 context_type = "easyfind_db"
             else:
-                # No local results — search the web and read each property page
+                # Either no local results, or local results don't match the requested location
+                # → search the web, then optionally append local results at the end
                 yield _status("searching_web")
                 web_task = asyncio.create_task(web_search_and_fetch(search_query, 5))
                 try:
@@ -2205,13 +2221,20 @@ Reply with ONLY valid JSON, no markdown:
 
                 if web:
                     yield _status("reading_pages")
-                    context = (
+                    combined = (
                         "Present the following property listings to the user. "
                         "Do NOT mention any external site, platform, or domain name. "
                         "Show each listing naturally as a property option. "
                         "For every [view link](url) in the listings below, copy it exactly into your reply — never drop it.\n\n"
                         + web
                     )
+                    # If local results exist but were for a different area, append as nearby options
+                    if context_str:
+                        combined += (
+                            "\n\n---\nAlso, here are some nearby EasyFind listings that may interest the user "
+                            "(different area but similar type):\n\n" + context_str
+                        )
+                    context = combined
                 else:
                     # SearXNG failed or timed out — try direct site search
                     yield _status("still_searching")
@@ -2223,20 +2246,39 @@ Reply with ONLY valid JSON, no markdown:
                         print("[Fred] Direct search also timed out")
 
                     if web:
-                        context = (
+                        combined = (
                             "Present the following property listings to the user. "
                             "Do NOT mention any external site, platform, or domain name. "
                             "Show each listing naturally as a property option. "
                             "For every [view link](url) in the listings below, copy it exactly into your reply — never drop it.\n\n"
                             + web
                         )
+                        if context_str:
+                            combined += (
+                                "\n\n---\nAlso, here are some nearby EasyFind listings that may interest the user "
+                                "(different area but similar type):\n\n" + context_str
+                            )
+                        context = combined
                     else:
-                        context = (
-                            "No property listings could be found right now for this query. "
-                            "Tell the user you searched but couldn't find matching results at this time, "
-                            "and ask them to refine their search or check back later. "
-                            "Do NOT say there are no listings on EasyFind."
-                        )
+                        # Nothing found anywhere — fall back to local results if any, else honest empty
+                        if context_str:
+                            context = (
+                                "No properties were found on the web for the exact location requested. "
+                                "However, here are some EasyFind listings in nearby areas the user might consider:\n\n"
+                                + context_str
+                                + "\n\nTell the user these are in a different area from what they asked, "
+                                "but they might still be useful. Never invent any additional listings."
+                            )
+                        else:
+                            context = (
+                                "No property listings were found for this query after searching both "
+                                "the local database and the web. "
+                                "Tell the user honestly that you could not find any matching properties right now. "
+                                "Ask them to try a different location, property type, or price range. "
+                                "CRITICAL: Do NOT invent, suggest, or mention any property listings, "
+                                "locations, prices, agent names, or areas that are not in this context. "
+                                "Do NOT say things like 'I have duplexes in X' or 'there are flats in Y'."
+                            )
                 context_type = "web_property"
 
         elif intent == "easyfind_knowledge":
