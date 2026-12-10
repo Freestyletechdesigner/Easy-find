@@ -584,7 +584,14 @@ def _property_card(meta: dict, idx: int) -> str:
     if agent:
         card += f" Agent: {agent}"
         if number and number not in ("N/A", ""):
-            card += f", call/WhatsApp {number}"
+            # Normalise to digits only for the whatsapp marker
+            # e.g. "0801 234 5678" / "+2348012345678" / "08012345678" → "2348012345678"
+            digits = re.sub(r'\D', '', number)
+            if digits.startswith('0'):
+                digits = '234' + digits[1:]
+            elif not digits.startswith('234'):
+                digits = '234' + digits
+            card += f" [whatsapp]({digits})"
         card += "."
     if url: card += f" [view link]({url})"
     return card
@@ -2452,11 +2459,11 @@ Reply with ONLY valid JSON, no markdown:
 
         print(f"[Fred] Context type: {context_type} | Context length: {len(context)} chars")
 
-        # ── Contact index — built from web listings so we can re-inject after LLM ──
+        # ── Contact index — built from listings so we can re-inject after LLM ──
         # Maps "option N" (lowercase) → list of normalised WhatsApp numbers
-        # This is populated when context_type is web_property and listings have phones.
+        # Runs for both web_property AND easyfind_db context types.
         _contact_index: dict[str, list[str]] = {}
-        if context_type == "web_property" and context:
+        if context_type in ("web_property", "easyfind_db") and context:
             # Parse [whatsapp](number) markers already embedded in the context cards
             for match in re.finditer(r'Option\s+(\d+).*?(?=Option\s+\d+|$)', context, re.DOTALL | re.IGNORECASE):
                 opt_num  = match.group(1)
