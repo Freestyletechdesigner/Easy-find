@@ -816,7 +816,6 @@ app.post('/api/fred/chat', async (req, res) => {
     }
 });
 
-// ── Fred session management endpoints ─────────────────────────────────────
 app.post('/api/fred/session/clear', async (req, res) => {
     const { session_id } = req.body;
     if (!session_id || typeof session_id !== 'string') {

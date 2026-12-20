@@ -219,7 +219,51 @@ module.exports = function(app) {
             res.status(500).json({ success: false, message: 'Server error. Please try again.' });
         }
     });
-
+    // ── Fred agent-session check ───────────────────────────────────────────────
+    // Called by AI.js on page load to detect if the visitor is a logged-in agent.
+    // Checks req.session.agent first, then falls back to checking if the
+    // logged-in user's email matches an agent account.
+    app.get('/api/fred/agent-session', async (req, res) => {
+        // 1. Direct agent session (agent logged in via /login-agent)
+        if (req.session.agent) {
+            return res.json({
+                loggedIn:       true,
+                type:           'agent',
+                sessionType:    'agent',   // actual session kind — used for logout routing
+                name:           req.session.agent.name,
+                email:          req.session.agent.email,
+                profilePicture: req.session.agent.profilePicture || null,
+            });
+        }
+    
+        // 2. User session — check if that email also has an agent account
+        if (req.session.userId) {
+            try {
+                const User      = require('./model/User.js');
+                const AgentUser = require('./model/AgentUser.js');
+                const user = await User.findById(req.session.userId).select('email').lean();
+                if (user?.email) {
+                    const agentAccount = await AgentUser.findOne({ email: user.email })
+                        .select('name email profilePicture')
+                        .lean();
+                    if (agentAccount) {
+                        return res.json({
+                            loggedIn:       true,
+                            type:           'agent',
+                            sessionType:    'user',   // logged in via user session, not agent session
+                            name:           agentAccount.name,
+                            email:          agentAccount.email,
+                            profilePicture: agentAccount.profilePicture || null,
+                        });
+                    }
+                }
+            } catch (e) {
+                console.error('[fred/agent-session] DB error:', e.message);
+            }
+        }
+    
+        return res.json({ loggedIn: false });
+    });
     // ── Google authorization-code exchange ───────────────────────────────
     // Called by the initCodeClient popup flow — the server exchanges the code
     // for tokens using the google-auth-library.
