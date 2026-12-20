@@ -3,6 +3,7 @@
 const path   = require('path');
 const fs     = require('fs').promises;
 const fsSync = require('fs');
+const AgentUser = require('../model/AgentUser.js');
 const crypto = require('crypto');
 const multer = require('multer');
 const sharp  = require('sharp');
@@ -136,6 +137,40 @@ async function _ensureNumberIndexSparse() {
     }
 }
 
+// ── Agent-first login helper ───────────────────────────────────────────────
+// If the email belongs to an agent account, establish an agent session and
+// return agent data so the client treats them as an agent everywhere.
+// Returns the response object on success, null if the email is not an agent.
+async function _tryAgentLogin(email, req, res) {
+    const agentAccount = await AgentUser.findOne({ email: email.toLowerCase() })
+        .select('_id name email profilePicture role number')
+        .lean();
+    if (!agentAccount) return null;
+
+    // Set agent session — same structure as /api/agent/login
+    req.session.agent = {
+        id:             agentAccount._id,
+        name:           agentAccount.name,
+        email:          agentAccount.email,
+        role:           agentAccount.role || 'agent',
+        profilePicture: agentAccount.profilePicture || null,
+    };
+
+    return res.json({
+        success: true,
+        message: 'Welcome back!',
+        // Return in the same shape the AI.js client expects for a user,
+        // but mark isAgent so renderUserProfile sends them to /agent-loged
+        user: {
+            id:             agentAccount._id,
+            name:           agentAccount.name,
+            email:          agentAccount.email,
+            profilePicture: agentAccount.profilePicture || null,
+            isAgent:        true,
+        },
+    });
+}
+
 // ── Module export ──────────────────────────────────────────────────────────
 module.exports = function(app) {
 
@@ -152,6 +187,13 @@ module.exports = function(app) {
             catch (e) { return res.status(401).json({ success: false, message: 'Google authentication failed' }); }
 
             const { email, name, googleId, picture } = googleData;
+
+            // ── Agent-first check ──────────────────────────────────────
+            // If this email belongs to an agent account, log them in as an
+            // agent instead of creating / updating a user account.
+            const agentResponse = await _tryAgentLogin(email, req, res);
+            if (agentResponse) return agentResponse;
+
             const user = await _upsertGoogleUser({ email, name, googleId, picture, req });
             req.session.userId = user._id;
 
@@ -176,6 +218,41 @@ module.exports = function(app) {
                 return res.status(400).json({ success: false, message: 'Email and password are required.' });
 
             const cleanEmail = email.trim().toLowerCase();
+
+            // ── Agent-first check ──────────────────────────────────────
+            // If this email belongs to an agent account, log them in as an
+            // agent instead of a regular user. The password they entered
+            // is their agent password — verify it against the agent account.
+            const agentAccount = await AgentUser.findOne({ email: cleanEmail })
+                .select('_id name email profilePicture role password status')
+                .lean();
+            if (agentAccount) {
+                const bcrypt = require('bcryptjs');
+                const ok = await bcrypt.compare(password, agentAccount.password);
+                if (!ok) return res.status(401).json({ success: false, message: 'Incorrect password.' });
+                if (agentAccount.status && agentAccount.status !== 'active')
+                    return res.status(401).json({ success: false, message: 'Agent account inactive. Contact support.' });
+
+                req.session.agent = {
+                    id:             agentAccount._id,
+                    name:           agentAccount.name,
+                    email:          agentAccount.email,
+                    role:           agentAccount.role || 'agent',
+                    profilePicture: agentAccount.profilePicture || null,
+                };
+                return res.json({
+                    success: true,
+                    message: 'Welcome back!',
+                    user: {
+                        id:             agentAccount._id,
+                        name:           agentAccount.name,
+                        email:          agentAccount.email,
+                        profilePicture: agentAccount.profilePicture || null,
+                        isAgent:        true,
+                    },
+                });
+            }
+
             let user = await User.findOne({ email: cleanEmail });
 
             if (user) {
@@ -219,51 +296,7 @@ module.exports = function(app) {
             res.status(500).json({ success: false, message: 'Server error. Please try again.' });
         }
     });
-    // ── Fred agent-session check ───────────────────────────────────────────────
-    // Called by AI.js on page load to detect if the visitor is a logged-in agent.
-    // Checks req.session.agent first, then falls back to checking if the
-    // logged-in user's email matches an agent account.
-    app.get('/api/fred/agent-session', async (req, res) => {
-        // 1. Direct agent session (agent logged in via /login-agent)
-        if (req.session.agent) {
-            return res.json({
-                loggedIn:       true,
-                type:           'agent',
-                sessionType:    'agent',   // actual session kind — used for logout routing
-                name:           req.session.agent.name,
-                email:          req.session.agent.email,
-                profilePicture: req.session.agent.profilePicture || null,
-            });
-        }
-    
-        // 2. User session — check if that email also has an agent account
-        if (req.session.userId) {
-            try {
-                const User      = require('./model/User.js');
-                const AgentUser = require('./model/AgentUser.js');
-                const user = await User.findById(req.session.userId).select('email').lean();
-                if (user?.email) {
-                    const agentAccount = await AgentUser.findOne({ email: user.email })
-                        .select('name email profilePicture')
-                        .lean();
-                    if (agentAccount) {
-                        return res.json({
-                            loggedIn:       true,
-                            type:           'agent',
-                            sessionType:    'user',   // logged in via user session, not agent session
-                            name:           agentAccount.name,
-                            email:          agentAccount.email,
-                            profilePicture: agentAccount.profilePicture || null,
-                        });
-                    }
-                }
-            } catch (e) {
-                console.error('[fred/agent-session] DB error:', e.message);
-            }
-        }
-    
-        return res.json({ loggedIn: false });
-    });
+
     // ── Google authorization-code exchange ───────────────────────────────
     // Called by the initCodeClient popup flow — the server exchanges the code
     // for tokens using the google-auth-library.
@@ -342,8 +375,12 @@ module.exports = function(app) {
             if (!accessToken || !userInfo?.sub)
                 return res.status(400).json({ success: false, message: 'Missing token or user info.' });
 
-            const email    = (userInfo.email || '').trim().toLowerCase();
+            const email = (userInfo.email || '').trim().toLowerCase();
             if (!email) return res.status(400).json({ success: false, message: 'No email from Google.' });
+
+            // ── Agent-first check ──────────────────────────────────────
+            const agentResponse = await _tryAgentLogin(email, req, res);
+            if (agentResponse) return agentResponse;
 
             const user = await _upsertGoogleUser({
                 email,
